@@ -51,6 +51,8 @@ options:
   --copy=N                  with --menu-at, copy as the menu's item N (from 0) does
   --clipboard-to=PATH       with --exit-after-first-frame, write the clipboard's text to PATH
                             after acting (or at --report-after), then report
+  --find=TEXT               with --exit-after-first-frame, open the find bar and type TEXT
+                            (before any --press), then report the match and screenshot
   --empty-window            show no document, for measuring GTK's startup floor (no FILE)
   --check-heights           when the height worker finishes, compare its heights with layouts
                             made here, report mismatches and exit
@@ -67,6 +69,9 @@ keys:
   Alt+Right                 forward again (the mouse's forward button too)
   right-click               copy: the code, link, image, paragraph or table row there, or the
                             whole document (code blocks also have a copy button)
+  Ctrl+F                    find: type to find as you go; Return, Shift+Return (F3, Shift+F3,
+                            Ctrl+G, Ctrl+Shift+G) for the next and previous match; Escape
+                            closes
   Ctrl+O                    open another file in the window (or drop one on it; more than one
                             dropped, the rest open in windows of their own)
   Ctrl+E                    open the file in the text editor (plain text's default application)
@@ -147,6 +152,8 @@ pub(crate) struct ProbeArgs {
     pub(crate) copy: Option<usize>,
     /// Where to write the clipboard's text once the probe has acted.
     pub(crate) clipboard_to: Option<PathBuf>,
+    /// Text to type into the find bar after the first frame.
+    pub(crate) find: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -279,6 +286,7 @@ fn probe_option(
             probe.copy = Some(index.parse().map_err(|_not_a_number| UsageError::BadCopy)?);
         }
         ("--clipboard-to", Some(path)) => probe.clipboard_to = Some(PathBuf::from(path)),
+        ("--find", Some(text)) => probe.find = Some(text.to_owned()),
         ("--report-after", Some(seconds)) => {
             let seconds = seconds
                 .parse::<u64>()
@@ -452,6 +460,8 @@ mod tests {
         assert_eq!(args.probe.copy, Some(2));
         assert_eq!(args.probe.clipboard_to, Some(PathBuf::from("out")));
         assert_eq!(parse_strs(&["--copy=x", "a.md"]), Err(UsageError::BadCopy));
+        let args = parse_strs(&["--find=two words", "a.md"]).expect("valid");
+        assert_eq!(args.probe.find, Some("two words".to_owned()));
     }
 
     #[test]

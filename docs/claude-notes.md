@@ -377,3 +377,10 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   over Administer: the theme cannot leak in, rather than CSS asking it not to. `--menu-at`
   now opens the real menu and reports the next frame (a same-frame screenshot drew nothing);
   smoke chooses by keys and by a real click on the item.
+- 2026-11-11: Find (user request: Ctrl+F found nothing). A find bar drawn by the view
+  (`imp/find.rs`, typing through an input method attached only while it is open), matching
+  in `finding.rs` (pure, case folded per character with a byte map when lengths change),
+  matches marked as Pango backgrounds on a copy of the paint (heights unchanged, the worker
+  untouched). Probe `--find`, `found=I/N`; smoke steps, wraps, opens a closed `<details>`, and
+  types for real with xdotool. The scratchpad's wsedit.py was gone a second time: Substitute,
+  edits now go through the Edit tool or a self-contained inline script (nothing to lose).

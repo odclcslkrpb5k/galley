@@ -29,6 +29,11 @@ pub(crate) enum Action {
     Zoom(Zoom),
     Reload,
     Close,
+    /// Open the find bar, or select its query.
+    Find,
+    /// The next or previous match of the find bar's query.
+    FindNext,
+    FindPrevious,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +93,11 @@ pub(crate) fn action(key: Key, modifiers: ModifierType) -> Option<Action> {
         Key::r | Key::R if control => Action::Reload,
         Key::F5 if plain => Action::Reload,
         Key::w | Key::W | Key::q | Key::Q if control => Action::Close,
+        Key::f | Key::F if control => Action::Find,
+        Key::F3 if plain => Action::FindNext,
+        Key::F3 if shift => Action::FindPrevious,
+        Key::g | Key::G if control => Action::FindNext,
+        Key::g | Key::G if control_shifted => Action::FindPrevious,
         _ => return None,
     };
     Some(action)
@@ -269,6 +279,11 @@ mod tests {
             (Key::F5, NONE, Some(Action::Reload)),
             (Key::w, CTRL, Some(Action::Close)),
             (Key::Q, CTRL, Some(Action::Close)),
+            (Key::f, CTRL, Some(Action::Find)),
+            (Key::F3, NONE, Some(Action::FindNext)),
+            (Key::F3, SHIFT, Some(Action::FindPrevious)),
+            (Key::g, CTRL, Some(Action::FindNext)),
+            (Key::G, CTRL | SHIFT, Some(Action::FindPrevious)),
             // Caps Lock does not get in the way.
             (Key::R, CTRL | ModifierType::LOCK_MASK, Some(Action::Reload)),
             // Wrong or extra modifiers: nothing.
@@ -290,6 +305,8 @@ mod tests {
             (Key::w, NONE, None),
             (Key::q, ALT, None),
             (Key::a, NONE, None),
+            (Key::f, NONE, None),
+            (Key::F3, CTRL, None),
         ];
         for (key, modifiers, expected) in cases {
             assert_eq!(action(key, modifiers), expected, "{key:?} {modifiers:?}");

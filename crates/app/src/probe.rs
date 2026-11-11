@@ -117,6 +117,10 @@ pub(crate) struct ViewProbe {
     pub(crate) copy: Box<dyn Fn(usize) -> bool>,
     /// The centre of the first code block's copy button in view.
     pub(crate) copy_button: Box<dyn Fn() -> Option<(i64, i64)>>,
+    /// Opens the find bar and types into it.
+    pub(crate) find: Box<dyn Fn(&str)>,
+    /// The find bar's current match (from 1) and how many there are, while it is open.
+    pub(crate) found: Box<dyn Fn() -> Option<(usize, usize)>>,
 }
 
 /// Opens files as dropping them on the window does.
@@ -363,6 +367,7 @@ impl Probe {
             || self.args.drop.is_some()
             || self.args.menu_at.is_some()
             || self.args.clipboard_to.is_some()
+            || self.args.find.is_some()
             || self.args.wait_images
             || self.args.wait_highlights
         {
@@ -377,6 +382,12 @@ impl Probe {
     /// Clicks, presses keys, drops a file and rewrites the file as asked, after the first frame;
     /// adds what each did to `report`.
     fn act_after_first_frame(&self, mut report: String) -> String {
+        // First: keys pressed after act on the open bar.
+        if let Some(text) = &self.args.find
+            && let Some(view) = self.view.borrow().as_ref()
+        {
+            (view.find)(text);
+        }
         if let Some((x, y)) = self.args.click_at {
             let clicked = self.view.borrow().as_ref().map_or_else(
                 || "no-view".to_owned(),
@@ -522,6 +533,7 @@ impl Probe {
             || self.args.rewrite_with.is_some()
             || self.args.report_after.is_some()
             || self.args.drop.is_some()
+            || self.args.find.is_some()
         {
             let (height, top) = view.as_ref().map(|view| (view.state)()).unwrap_or_default();
             report = format!(
@@ -534,6 +546,9 @@ impl Probe {
             }
             if self.args.drop.is_some() {
                 report = format!("{report} title={:?}", window.title().unwrap_or_default());
+            }
+            if let Some((current, total)) = view.as_ref().and_then(|view| (view.found)()) {
+                report = format!("{report} found={current}/{total}");
             }
         }
         if let Some(written) = self.clipboard_read.get() {

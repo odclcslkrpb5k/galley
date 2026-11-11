@@ -484,6 +484,34 @@ added later without changing the model.
     another program reads it) and `copy_button=` in the report. The smoke run clicks the
     button, copies inline code, a link's address and the document; and right-clicks for real
     (xdotool), choosing once with Down and Return and once with a click on the item.
+- **Find** (user request, 2026-11-11: "reaching for Ctrl+F … finding only disappointment"):
+  - **Bar**, drawn by the view (`document_view/imp/find.rs`) at its top right, like the copy
+    menu: a theme's entry style is not ours to rely on. Its text is laid out when it changes,
+    never in a frame; geometry pure and tested (`Place::arranged`), a long query scrolled so
+    its end shows. Typing goes through an input method (`gtk::IMMulticontext`), given to the
+    view's key controller only while the bar is open (closed, space is Page Down), so dead keys
+    and composed characters work. Return, Shift+Return, F3, Shift+F3, Ctrl+G, Ctrl+Shift+G
+    step and wrap; Backspace, Ctrl+Backspace (a word), Ctrl+V (the first line), Ctrl+A and
+    Ctrl+F (select the query: typing replaces it), Escape closes. Other keys (arrows, Page
+    Down) still scroll; a press on the bar is not a click on the document.
+  - **Matching** (`finding.rs`, pure and tested): the text shown, paint by paint and cell by
+    cell, folded a character at a time (`char::to_lowercase`) with a byte map kept only when
+    folding changes lengths. Built on the first search, not at startup (goal 1). A new query
+    starts from the paint at the top of the view (or the current match): the first match from
+    there. A match does not cross paints (a code block's lines are pieces) or cells.
+  - **Marks:** a paint with matches is drawn from a copy with two attribute kinds added
+    (`Found`, `FoundCurrent`: Pango backgrounds), so nothing about heights changes and the
+    height worker never sees them. Only paints whose marks changed are dropped from the
+    cache, and laid out again at once if near the view (between frames, not in one).
+  - **Scrolling to a match:** unless it is in the middle 70% of the view, it goes a third of
+    the way down; `<details>` closed around it open first. Laying out where it lands can move
+    it, so it is placed again, up to three times.
+  - **Not done:** whole-word and case-sensitive options; matches across a line break of a
+    code block or across cells; finding in list markers and image alt text.
+  - **Probe and smoke:** `--find=TEXT`, `found=I/N` in the report. Smoke: the first match
+    scrolled to, light and dark; stepping by Return, F3 and Ctrl+G to the last, in a closed
+    `<details>`; Shift+F3 wrapping; no match; Escape; and for real (xdotool) Ctrl+F, typing
+    through the input method, and Return.
 - **The view's own scrolling and GTK's kinetic scrolling.** `GtkScrolledWindow` scrolls the
   wheel from its own copy of the position, which it does not update while a fling or a bounce
   back (after scrolling past an end) runs; the deceleration sets the position every frame
@@ -962,7 +990,7 @@ replaces review.)
 - **M6 viewer features.** Reload on
   change (`gio::FileMonitor`); keyboard navigation; zoom; dark mode; `.desktop` file and MIME
   association; install to `~/.local`. *Done 2026-10-12:* §4.5 "As built in M6".
-- **After v1:** text selection (copying is done: §4.5 "Copying"), find (Ctrl+F), accessibility (`AccessibleTextImpl`).
+- **After v1:** text selection (copying is done: §4.5 "Copying"; find too: §4.5 "Find"), accessibility (`AccessibleTextImpl`).
 
 ## 11. Decisions from the user
 

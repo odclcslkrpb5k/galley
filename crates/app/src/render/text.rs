@@ -147,6 +147,15 @@ impl Palette {
         self.foreground.with_alpha(alpha)
     }
 
+    /// A find match's background: the current one orange, the others a tint of the links'.
+    pub(crate) fn found(self, current: bool) -> gtk::gdk::RGBA {
+        match (current, self.dark) {
+            (true, false) => rgba(0xff, 0x96, 0x32).with_alpha(0.8),
+            (true, true) => rgba(0xd2, 0x7a, 0x00).with_alpha(0.9),
+            (false, _) => self.link.with_alpha(0.25),
+        }
+    }
+
     /// GitHub's alert colours.
     pub(crate) fn alert(self, kind: AlertKind) -> gtk::gdk::RGBA {
         let (light, dark) = match kind {
@@ -780,6 +789,12 @@ impl Typesetter {
                 }
                 AttrKind::Token(class) => {
                     for attribute in foreground(palette.token(class)) {
+                        add(attribute);
+                    }
+                }
+                AttrKind::Found | AttrKind::FoundCurrent => {
+                    let current = attr.kind == AttrKind::FoundCurrent;
+                    for attribute in background(palette.found(current)) {
                         add(attribute);
                     }
                 }

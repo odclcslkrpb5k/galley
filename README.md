@@ -110,6 +110,7 @@ several and the rest open in windows of their own.
 | Alt+Right, the mouse's forward button | go forward again |
 | Ctrl+O | open another file in the window |
 | right-click | copy what is there (see below) |
+| Ctrl+F | find (see below) |
 | Ctrl+E | open the file in your text editor |
 
 Copying: a code block shows a copy button at its top right while the pointer is over it. A
@@ -117,6 +118,12 @@ right-click offers what is under the pointer: the inline code or code block, the
 image's address, the paragraph or heading, the table row or the whole table (tab-separated, as
 spreadsheets paste it), and the whole document as Markdown. Text is copied as shown, without
 Markdown's punctuation. There is no selecting part of a paragraph.
+
+Find: Ctrl+F opens a find bar at the top right and finds as you type, ignoring case. Every
+match is tinted and the current one is orange; Return or F3 goes to the next, Shift+Return or
+Shift+F3 to the previous (Ctrl+G and Ctrl+Shift+G too), wrapping at the ends, and a match inside
+a closed `<details>` opens it. Escape closes the bar. It finds the text as shown, so Markdown's
+punctuation is not in it, and one match stays inside one paragraph or table cell.
 
 `--theme=light|dark` overrides the desktop's choice. `--offline` fetches no remote images.
 

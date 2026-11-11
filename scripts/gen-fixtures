@@ -15,6 +15,8 @@
 #                clicking it shows a notice)
 #   details.md  a closed <details> whose summary is the first line (smoke: --click-at)
 #   copy.md     inline code starting the first line, then a code block (smoke: copying)
+#   find.md     "needle" four times, far down: in a paragraph, a table cell, a code block and
+#               a closed <details> (smoke: find)
 #   wide-table.md  a table of 100 columns and 300 rows (pieces must stay small to scroll)
 #   code.md      code in several languages (named, aliased, a shell session, a language with
 #                no grammar, none named, math, a line too long to highlight), long enough to
@@ -123,6 +125,21 @@ echo done
 |---|---|
 | 1 | `x` |
 MD
+
+# Four needles, far apart and far down; the last inside a closed <details>.
+{
+  echo '# Find'
+  echo
+  for ((i = 1; i <= 120; i++)); do printf 'Filler paragraph %d, with nothing to find.\n\n' "$i"; done
+  echo 'The first Needle is here.'
+  echo
+  for ((i = 1; i <= 60; i++)); do printf 'More filler %d.\n\n' "$i"; done
+  printf '| a | b |\n|---|---|\n| x | a NEEDLE in a cell |\n\n'
+  for ((i = 1; i <= 60; i++)); do printf 'Yet more filler %d.\n\n' "$i"; done
+  printf '```sh\necho needle\n```\n\n'
+  for ((i = 1; i <= 60; i++)); do printf 'Last filler %d.\n\n' "$i"; done
+  printf '<details>\n<summary>Closed</summary>\n\nA hidden needle.\n\n</details>\n\nAfter.\n'
+} >"$out/find.md"
 
 # A closed <details> first: clicking its summary must open it.
 {

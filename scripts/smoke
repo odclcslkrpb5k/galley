@@ -385,6 +385,52 @@ real_copy keys
 real_copy pointer
 rm -rf "$copying"
 
+# Find. find.md has "needle" four times, far down (leaves 121 on), the last in a closed
+# <details>: the first match is scrolled to, ignoring case; Return, F3 and Ctrl+G step to the
+# last, opening the <details>; Shift+F3 from the first wraps to it; Escape closes the bar and
+# leaves the view where it was.
+findfix=target/fixtures/find.md
+probe_run found_first --find=needle --screenshot="$screens/find.png" "$findfix"
+probe_run found_dark --theme=dark --find=needle --screenshot="$screens/find-dark.png" "$findfix"
+probe_run found_last --find=NEEDLE --press=Return,F3,ctrl+g --screenshot="$screens/find-details.png" "$findfix"
+probe_run found_wrapped --find=needle --press=shift+F3 "$findfix"
+probe_run found_none --find=no-such-text --screenshot="$screens/find-none.png" "$findfix"
+probe_run found_closed --find=needle --press=Escape "$findfix"
+first_top=$(field top_leaf "$found_first")
+last_top=$(field top_leaf "$found_last")
+if [[ "$(field found "$found_first")" != 1/4 || "$(field found "$found_dark")" != 1/4 ]] ||
+  ! [[ "$first_top" =~ ^[0-9]+$ ]] || ((first_top < 100 || first_top > 121)); then
+  echo "smoke: --find=needle did not show the first of four matches: $found_first / $found_dark" >&2
+  fail=1
+fi
+if [[ "$(field found "$found_last")" != 4/4 || "$(field found "$found_wrapped")" != 4/4 ]] ||
+  ! [[ "$last_top" =~ ^[0-9]+$ ]] || ((last_top < 250)); then
+  echo "smoke: stepping through the matches did not reach the last, in the closed <details>: $found_last / $found_wrapped" >&2
+  fail=1
+fi
+if [[ "$(field found "$found_none")" != 0/0 || "$(field top_leaf "$found_none")" != 0 ]] ||
+  [[ -n "$(field found "$found_closed")" || "$(field top_leaf "$found_closed")" != "$first_top" ]]; then
+  echo "smoke: no match moved the view, or Escape did not close the bar where it was: $found_none / $found_closed" >&2
+  fail=1
+fi
+# For real (xdotool): Ctrl+F, typing (through the input method) and Return: the second match.
+find_log=$(mktemp)
+timeout 60 "$bin" --offline --exit-after-first-frame --report-after=4 "$findfix" >"$find_log" 2>&1 &
+find_pid=$!
+if window=$(timeout 20 xdotool search --sync --onlyvisible --name 'find\.md' | head -1) && [[ -n "$window" ]]; then
+  sleep 0.5
+  xdotool key --window "$window" ctrl+f
+  xdotool type --window "$window" --delay 30 'Needle'
+  xdotool key --window "$window" Return
+fi
+wait "$find_pid" || true
+n=$((n + 1))
+if [[ "$(field found "$(cat "$find_log")")" != 2/4 ]]; then
+  echo "smoke: real Ctrl+F, typing and Return did not reach the second match: $(cat "$find_log")" >&2
+  fail=1
+fi
+rm -f "$find_log"
+
 # The GL fallback (--renderer=gl): it must really be GL, reach a first frame and scroll without
 # layout in frames.
 gl_fixture=target/fixtures/readme-200kb.md

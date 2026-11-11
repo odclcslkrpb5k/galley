@@ -83,6 +83,7 @@ impl Content {
             view.clone(),
         );
         let (menus, copying, buttons) = (view.clone(), view.clone(), view.clone());
+        let (finding, found) = (view.clone(), view.clone());
         self.probe.set_view(probe::ViewProbe {
             link_at: Box::new(move |x, y| looking.link_label_at(x, y)),
             click_at: Box::new(move |x, y| clicking.probe_click(x, y)),
@@ -93,6 +94,8 @@ impl Content {
             menu_at: Box::new(move |x, y| menus.probe_menu(x, y)),
             copy: Box::new(move |index| copying.probe_copy(index)),
             copy_button: Box::new(move || buttons.probe_copy_button()),
+            find: Box::new(move |text| finding.probe_find(text)),
+            found: Box::new(move || found.probe_found()),
         });
         self.window.set_child(Some(&scrolled));
         self.view.replace(Some(view.clone()));

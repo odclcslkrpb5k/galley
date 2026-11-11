@@ -10,6 +10,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib, graphene, gsk, pango};
 
 use crate::copying;
+use crate::finding;
 use crate::highlighting::{HighlightCounts, Highlighting};
 use crate::images::{Gallery, ImageCounts, ImageState, TEXTURE_BUDGET};
 use crate::links::{self, Opening};
@@ -28,6 +29,7 @@ use galley_core::units::{CodeBlockId, DetailsId, ImageId, LeafId, TableId};
 use std::ops::Range;
 
 mod copy;
+mod find;
 mod menu;
 mod notice;
 mod reload;
@@ -131,6 +133,8 @@ pub(crate) struct DocumentView {
     copying: RefCell<copy::Copying>,
     /// A press closed the menu: its release does nothing else.
     swallow_release: Cell<bool>,
+    /// The find bar and its matches (`find.rs`).
+    finding: RefCell<find::Finding>,
 }
 
 // By hand: gtk::ScrollablePolicy has no Default.
@@ -168,6 +172,7 @@ impl Default for DocumentView {
             notice: RefCell::default(),
             copying: RefCell::default(),
             swallow_release: Cell::new(false),
+            finding: RefCell::default(),
         }
     }
 }
@@ -213,6 +218,8 @@ struct Doc {
     /// button goes.
     code_texts: Vec<String>,
     code_blocks: HashMap<CodeBlockId, Range<usize>>,
+    /// The find bar's matches, by paint: they are drawn marked.
+    marks: HashMap<usize, Vec<finding::Mark>>,
     /// The image table's version when the height worker's job began (`--check-heights`
     /// compares only heights measured with every image's size in).
     job_images: u64,
@@ -265,7 +272,7 @@ impl ObjectImpl for DocumentView {
             widget,
             move |gesture, _presses, x, y| {
                 let button = gesture.current_button();
-                if view.imp().menu_press(button, x, y) {
+                if view.imp().menu_press(button, x, y) || view.imp().find_press(x, y) {
                     return;
                 }
                 if button == gtk::gdk::BUTTON_SECONDARY && !view.imp().on_indicator(x) {
@@ -292,6 +299,8 @@ impl ObjectImpl for DocumentView {
             glib::Propagation::Proceed,
             move |_controller, key, _code, modifiers| view.imp().key_pressed(key, modifiers)
         ));
+        // The find bar gives it an input method while it is open.
+        widget.imp().finding.borrow_mut().keys = Some(keys.clone());
         widget.add_controller(keys);
         widget.set_focusable(true);
         add_zoom_wheel(&widget);
@@ -431,6 +440,7 @@ impl WidgetImpl for DocumentView {
         self.draw_copy_button(snapshot, palette);
         self.draw_indicator(snapshot, indicator_color);
         self.draw_notice(snapshot, notice_colors);
+        self.draw_find_bar(snapshot, palette);
         self.draw_menu(snapshot, palette);
         if resized {
             self.schedule_reconfigure();
@@ -525,12 +535,14 @@ impl DocumentView {
             tables,
             code_texts,
             code_blocks,
+            marks: HashMap::new(),
             job_images: 0,
             worker: Some(worker),
             worker_heights: Vec::new(),
             probe,
         });
         widget.queue_allocate();
+        self.find_again();
     }
 
     /// Lays out the first screen for an expected widget size, before GTK allocates the real one.
@@ -1270,6 +1282,8 @@ impl DocumentView {
         if self.menu_hover(at) {
             return;
         }
+        // The find bar covers what is under it.
+        let at = at.filter(|&(x, y)| !self.on_find_bar(x, y));
         if at.is_some() && self.in_motion() {
             return;
         }
@@ -1321,7 +1335,7 @@ impl DocumentView {
         key: gtk::gdk::Key,
         modifiers: gtk::gdk::ModifierType,
     ) -> glib::Propagation {
-        if let Some(propagation) = self.menu_key(key) {
+        if let Some(propagation) = self.menu_key(key).or_else(|| self.find_key(key, modifiers)) {
             return propagation;
         }
         let Some(action) = navigation::action(key, modifiers) else {
@@ -1334,6 +1348,9 @@ impl DocumentView {
             Action::Edit => self.edit(),
             Action::Zoom(zoom) => self.zoom(zoom),
             Action::Reload => self.reload(),
+            Action::Find => self.find(),
+            Action::FindNext => self.find_step(1),
+            Action::FindPrevious => self.find_step(-1),
             Action::Close => {
                 if let Some(window) = self.obj().root().and_downcast::<gtk::Window>() {
                     window.close();
@@ -2037,6 +2054,15 @@ impl Doc {
         }
         // Its code is asked for now (sent after the frame): it is drawn plain until it comes.
         self.highlighting.want(paint);
+        // With the find bar's matches marked.
+        let marked;
+        let paint = match self.marks.get(&leaf) {
+            Some(marks) => {
+                marked = finding::marked(paint, marks);
+                &marked
+            }
+            None => paint,
+        };
         // A summary's marker points down while its details are open, right while closed.
         let disclosure = if paint
             .summary_of

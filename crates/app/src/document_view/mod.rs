@@ -98,6 +98,16 @@ impl DocumentView {
         self.imp().probe_copy(index)
     }
 
+    /// For --find: opens the find bar and types `text` into it.
+    pub(crate) fn probe_find(&self, text: &str) {
+        self.imp().probe_find(text);
+    }
+
+    /// The find bar's current match (from 1) and how many there are, while it is open.
+    pub(crate) fn probe_found(&self) -> Option<(usize, usize)> {
+        self.imp().probe_found()
+    }
+
     /// The centre of the first code block's copy button in view.
     pub(crate) fn probe_copy_button(&self) -> Option<(i64, i64)> {
         self.imp().probe_copy_button()

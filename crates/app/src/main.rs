@@ -5,6 +5,7 @@ mod args;
 mod copying;
 
 mod document_view;
+mod finding;
 mod highlighting;
 mod images;
 mod links;

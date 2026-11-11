@@ -190,7 +190,9 @@ impl AttrKind {
             | Self::Superscript
             | Self::Highlight
             | Self::AlertTitle(_)
-            | Self::Token(_) => None,
+            | Self::Token(_)
+            | Self::Found
+            | Self::FoundCurrent => None,
         }
     }
 }
@@ -228,6 +230,9 @@ pub(crate) enum AttrKind {
     AlertTitle(AlertKind),
     /// A token of highlighted code, in its colour.
     Token(TokenClass),
+    /// A match of the find bar's query, and the current one (`finding.rs`).
+    Found,
+    FoundCurrent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

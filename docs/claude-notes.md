@@ -384,3 +384,9 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   untouched). Probe `--find`, `found=I/N`; smoke steps, wraps, opens a closed `<details>`, and
   types for real with xdotool. The scratchpad's wsedit.py was gone a second time: Substitute,
   edits now go through the Edit tool or a self-contained inline script (nothing to lose).
+- 2026-12-22: Text selection is wanted if performant with paranoid-ui, the user's own X11
+  toolkit (user; replaces "copying, not selecting" of 2026-10-29 for that case only). Whether
+  and when Galley moves to it is not decided. Design: ends are (leaf, byte); only leaves in view
+  draw it, as rectangles behind text already laid out, so nothing is laid out again; copying
+  reads the paints' text. It needs from the toolkit: the nearest byte to a point, a range's
+  rectangles, drags that go on outside the window, and the X11 PRIMARY selection.

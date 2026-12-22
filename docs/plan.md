@@ -990,7 +990,9 @@ replaces review.)
 - **M6 viewer features.** Reload on
   change (`gio::FileMonitor`); keyboard navigation; zoom; dark mode; `.desktop` file and MIME
   association; install to `~/.local`. *Done 2026-10-12:* §4.5 "As built in M6".
-- **After v1:** text selection (copying is done: §4.5 "Copying"; find too: §4.5 "Find"), accessibility (`AccessibleTextImpl`).
+- **After v1:** text selection, wanted if Galley moves to paranoid-ui and it can be done without
+  slowing scrolling (user, 2026-12-22; copying is done: §4.5 "Copying"; find too: §4.5 "Find"),
+  accessibility (`AccessibleTextImpl`).
 
 ## 11. Decisions from the user
 

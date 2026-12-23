@@ -55,6 +55,9 @@ Lost or different:
 - Letters stand differently, a little less even; no ligatures. Lines break in other places.
 - Arabic, Hebrew and Hindi are not readable, until the toolkit shapes text.
 - Chinese and Japanese are shown, and cannot be typed in the find bar. Accents can.
+- **One wall fewer around images from the internet.** Today glycin decodes PNG, JPEG, GIF and SVG in a
+  separate process; after the move they would be decoded inside Galley. The toolkit's codecs have no
+  `unsafe` and bound their work, which makes the step smaller, but it is a loss.
 - WebP and BMP images show their placeholder and alt text.
 - Square corners in the menu, find bar and notices; the scrollbar is the classic one with arrows,
   instead of our thin line.
@@ -77,6 +80,10 @@ program is a second binary, `galley-next`, in this repository, never installed o
 turns on the user's desktop with GTK Galley showing `one-line.md`. The same X11 observer times both, from
 spawn to the window's first content, so nothing is needed from the toolkit. *Leaves:* a number in
 docs/perf-baseline.md, and no code. Below 50 ms, the plan ends here.
+The toolkit's session reports 28 ms from spawn to first content for its gallery, and 30 ms under xfwm4
+(median of 18, 2026-12-23, Xvfb in a container; not checked by us). It names some 40 ms more for the
+sans and mono families, unless a thread loads them. If that holds on the desktop, most of the wait is
+GTK's and not the window manager's.
 
 **Stage 1. Share what is not GTK's.** The modules that already name no GTK type move to a library
 crate, `galley-view`, which both programs use: paints, geometry, tables, positions, code colours, copying,
@@ -169,6 +176,11 @@ Fidelity:
 **Later, or never:** WebP (one image in our corpus) and BMP; input methods; an ellipsis at the end
 (cutting in the middle will do).
 
+**The toolkit's answer** (2026-12-23): yes to 1 to 5, none built yet. Hover would be opt-in. A network
+folder changed by another machine reports nothing (inotify). The theme comes as a name, and "dark" in it
+is ours to look for. Without shared memory the server never says that it has read a frame. Shaping is
+large, and undecided. For 7, commits that need work from us get a line "Breaks:".
+
 **Not needed after all:** time between frames, if layouts are made on threads; colours with opacity
 (we mix them); rounded corners. Opening links and files we do ourselves with `xdg-open` and a launch token,
 keeping our rule that programs and launchers are never opened.
@@ -195,7 +207,7 @@ name there, and their licences (MIT) join the notices.
 - **Faults found late in the toolkit.** The hostile fixtures (huge-line, huge-cells, huge-heading) run
   in stage 2, not at the end.
 - **Images from the internet** would be decoded in Galley's own process; now glycin decodes PNG, JPEG, GIF
-  and SVG in another. The codecs forbid `unsafe` and bound their work; a panic must be contained to one image,
-  and stage 3 tests that with damaged files.
+  and SVG in another. The codecs forbid `unsafe` and bound their work, but `ImageFile` does not contain a panic: we
+  put `catch_unwind` around each read on the loading thread, and stage 3 tests it with damaged files.
 - **Two versions drift apart.** During stages 3 to 5 the GTK version gets fixes and no features, unless the
   user asks for one.

@@ -444,3 +444,12 @@ and Galley; its cache kept inside the repository and written by a start of 2.5 s
 
 **The mark of 50 ms is met.** The window is made after 14 ms instead of 65. What is left is mostly the
 desktop's: a bare window took 74 in the same run, and 56 in the one before.
+
+A third time, with 809304c, which also remembers fonts for characters the usual one lacks (2026-12-23,
+n=22, load about 2): Galley 182, one line 80 (sooner by **102**; 82 to 122), a line with an arrow 100 (sooner by
+**82**; 67 to 105). No `fc-match` at the start of either.
+
+## Stage 1 of the paranoid-ui plan (2026-12-23): galley-view split off
+
+dd589e6 against 96b31bd in turns, n=30, seen from outside as in stage 0: 181 and 184 ms (difference 2; -11
+to 10), so no change. All 45 smoke screenshots are equal to the pixel.

@@ -398,3 +398,6 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   time (`WorkClock`, /proc/thread-self/schedstat; Eliminate: load no longer enters into it).
 - 2026-12-22: Plan for a move to paranoid-ui written (docs/paranoid-ui-plan.md), asked for through
   that toolkit's session. Proposed only: nothing starts before the user says so in this session.
+- 2026-12-23: Stage 0 run at the user's word: paranoid-ui shows a line 42 ms sooner than Galley (136
+  against 178), below the plan's 50. Stopped there, for the user to decide. Found on the way: Galley's
+  `WM_CLASS` is empty (not fixed yet).

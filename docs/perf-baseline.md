@@ -402,3 +402,26 @@ M6. Lesson: alternate ABBA when load can drift. readme-200kb at 200% zoom: 1 dro
   on the 1 MB fixtures and readme-200kb (measured under strace, so inflated; up to 16 ms of it
   is the poll interval). Nothing that startup does on the loader thread moved to the main
   thread. Images shown and code highlighted are now kept across it.
+
+## Stage 0 of the paranoid-ui plan (2026-12-23): what the floor is
+
+On the user's desktop (xfwm4, compositing), **on battery**, governor `powersave`, load 0.9 to 2.5 with
+the user's programs open. From spawn to the first text in the window, seen from outside by one observer for
+all (DAMAGE events, then the window's pixels). `one-line.md`, 900x1000, random order within each of 20
+rounds, medians in ms; Galley 96b31bd, paranoid-ui b42a347.
+
+| Program | Window made | Mapped | Text seen | min, p90 |
+|---|---|---|---|---|
+| a bare X window drawing one rectangle, no toolkit or font | 4 | 43 | **56** | 24, 99 |
+| paranoid-ui, one line | 65 | 85 | **136** | 106, 147 |
+| paranoid-ui, with bold and the mono family too | 59 | 79 | **137** | 110, 157 |
+| Galley (GTK) | 82 | 111 | **178** | 145, 209 |
+
+- **The toolkit is 42 ms sooner than Galley** (95%: 33 to 52). A run of 20 rounds just before, without the
+  bare window, gave 42 as well (31 to 61).
+- **The desktop's own part is about 56 ms** of Galley's 178. So the belief in "M0 review" that
+  the window manager dominates the floor is wrong: about 120 ms is GTK's and ours.
+- **The toolkit spends some 80 ms of its own,** 65 before it has a window. Four `fc-match`
+  at once, as it asks for a family, take 45 ms here (median of 20; 17 at best), so most of it is likely that.
+- The observer first missed windows whose page is not white or whose `WM_CLASS` is empty; the runs above
+  are after that was put right. Galley's `WM_CLASS` is in fact empty.

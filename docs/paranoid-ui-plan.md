@@ -1,12 +1,14 @@
 # Moving Galley from GTK to paranoid-ui: the plan
 
-Status: **proposed, 2026-12-22. Nothing here is started.** No code moves and the released Galley does
-not change until the user has read this and said so to Galley's own session. The request came from
-paranoid-ui's session, which reported the user's words as "Plan the Galley move".
+Status: **stage 0 run on 2026-12-23, and it missed its mark: 42 ms sooner, where 50 was asked for
+(95%: 33 to 52).** By this plan's own rule it stops here, unless the user decides otherwise. No code of
+Galley has moved. The case may be opened again if the toolkit starts sooner: about 80 of its 136 ms are its
+own, and a window with no toolkit takes 56 (docs/perf-baseline.md, "Stage 0").
+Finding fonts is likely some 45 of the 80.
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
-Read for this plan at b42a347. What it says of its own speed is quoted as such: nothing in it has been
-measured by us yet.
+Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
+start has been measured by us (stage 0).
 
 ## 1. Is it worth it?
 
@@ -82,8 +84,8 @@ spawn to the window's first content, so nothing is needed from the toolkit. *Lea
 docs/perf-baseline.md, and no code. Below 50 ms, the plan ends here.
 The toolkit's session reports 28 ms from spawn to first content for its gallery, and 30 ms under xfwm4
 (median of 18, 2026-12-23, Xvfb in a container; not checked by us). It names some 40 ms more for the
-sans and mono families, unless a thread loads them. If that holds on the desktop, most of the wait is
-GTK's and not the window manager's.
+sans and mono families, unless a thread loads them. *Result:* on the user's desktop, 136 ms
+against Galley's 178; the desktop's own part is 56.
 
 **Stage 1. Share what is not GTK's.** The modules that already name no GTK type move to a library
 crate, `galley-view`, which both programs use: paints, geometry, tables, positions, code colours, copying,

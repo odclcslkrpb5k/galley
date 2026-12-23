@@ -396,3 +396,5 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   stopped as too slow, in the released binary too). The highlighter's limit on slow grammars
   counted wall time, waiting for a processor included. It now counts the thread's own processor
   time (`WorkClock`, /proc/thread-self/schedstat; Eliminate: load no longer enters into it).
+- 2026-12-22: Plan for a move to paranoid-ui written (docs/paranoid-ui-plan.md), asked for through
+  that toolkit's session. Proposed only: nothing starts before the user says so in this session.

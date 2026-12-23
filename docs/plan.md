@@ -1,5 +1,7 @@
 # Galley: implementation plan
 
+A move from GTK to the user's own toolkit is proposed, not decided: docs/paranoid-ui-plan.md.
+
 Status: draft 3, 2026-10-11; M0-M5 complete (see §10, docs/perf-baseline.md). Draft 2 was revised after a three-way red-team (performance; GFM and
 renderer design; build, rules and process); §13 lists those changes. Draft 3 applies the user's
 answers in §11.

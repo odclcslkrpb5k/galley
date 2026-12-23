@@ -1,0 +1,201 @@
+# Moving Galley from GTK to paranoid-ui: the plan
+
+Status: **proposed, 2026-12-22. Nothing here is started.** No code moves and the released Galley does
+not change until the user has read this and said so to Galley's own session. The request came from
+paranoid-ui's session, which reported the user's words as "Plan the Galley move".
+
+[paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
+Read for this plan at b42a347. What it says of its own speed is quoted as such: nothing in it has been
+measured by us yet.
+
+## 1. Is it worth it?
+
+**Worth a trial, and not yet worth a promise.** One question decides: how much sooner does a real
+document appear? Stage 0 bounds the answer before any code moves, and the trial (stage 2) gives it.
+
+For it:
+
+- **First frame, goal 1.** Our own work before the first frame is hidden under the floor, the time a
+  one-line document takes. Part of the floor is GTK's: some 30 ms to load its libraries and 12 to 30 to
+  initialise it. Another part, perhaps the largest, looks like the wait for the window manager to
+  show the window, which any toolkit pays. We never separated the two (docs/perf-baseline.md, M0 review), so
+  the gain may be 50 ms or 150. Nothing we do inside Galley can get at GTK's part.
+- **Whole documents laid out at once.** Their figure is 25 ms for 1 MB of prose against Pango's 750,
+  and a layout can be made on any thread. Our worker takes about 0.5 s for a 1 MB list and 1.5 s for a
+  1 MB table, GTK's start included, on a busy machine under Xvfb. If their figure holds for our documents, estimated heights and
+  their corrections, the hardest part of the view, could go (Eliminate).
+- **Text selection** as the user wants it: ready made, with no layout made again.
+- **Less underneath.** The binary now loads 113 shared libraries, and our one `unsafe` block exists
+  only for GTK. Releases need Ubuntu 26.04 because of its GTK 4.22; without GTK they could run on
+  older systems.
+
+Against it:
+
+- **Prose looks worse:** no kerning, no ligatures. Arabic, Hebrew and Hindi do not display properly.
+- **The toolkit is days old,** with one program on it. Its faults would become ours, and the user
+  would own both sides.
+- **The GTK version works,** and its remaining faults are small.
+- **It is a large move:** the view, text, window and probe code is some 7,000 lines, tests included, and
+  much of it is written again.
+
+I would advise against going on if any of these is so:
+
+- in stage 0, the toolkit's window is less than 50 ms sooner than GTK's: then stop there;
+- in the trial, the first frame is less than 50 ms sooner for the ripgrep README on the user's desktop;
+- scrolling drops more frames than GTK's on any fixture, and it cannot be put right;
+- the user, seeing the pages side by side, does not want to read the new text all day.
+
+## 2. What changes for the user
+
+Better, if the trial confirms it: documents appear sooner; the scrollbar is right from the start;
+text can be selected.
+
+Lost or different:
+
+- Letters stand differently, a little less even; no ligatures. Lines break in other places.
+- Arabic, Hebrew and Hindi are not readable, until the toolkit shapes text.
+- Chinese and Japanese are shown, and cannot be typed in the find bar. Accents can.
+- WebP and BMP images show their placeholder and alt text.
+- Square corners in the menu, find bar and notices; the scrollbar is the classic one with arrows,
+  instead of our thin line.
+- The find bar is a row above the page and no longer floats over it.
+- No kinetic scrolling: a touchpad flick stops with the fingers.
+- The file dialog is the toolkit's.
+- Light or dark comes from `--theme`, or else the theme, and no longer from the desktop's setting,
+  unless the toolkit learns it (§5).
+- On Wayland it would run through XWayland, as any X11 program.
+
+Unchanged: what Markdown means (`galley-core` is not touched), code colours, copying, links, reload,
+zoom, keys, `--offline`, the command line.
+
+## 3. Stages
+
+Each leaves something that runs. The GTK version stays installed and released until stage 6. The new
+program is a second binary, `galley-next`, in this repository, never installed over `galley`.
+
+**Stage 0. What the floor is.** A throwaway program shows one line of text with the toolkit, and takes
+turns on the user's desktop with GTK Galley showing `one-line.md`. The same X11 observer times both, from
+spawn to the window's first content, so nothing is needed from the toolkit. *Leaves:* a number in
+docs/perf-baseline.md, and no code. Below 50 ms, the plan ends here.
+
+**Stage 1. Share what is not GTK's.** The modules that already name no GTK type move to a library
+crate, `galley-view`, which both programs use: paints, geometry, tables, positions, code colours, copying,
+finding, links, size sniffing. `args.rs` and `navigation.rs` first lose their few GDK types. The
+boundary check then refuses GTK there. *Runs:* the same Galley, with no visible change; its whole
+gate and identical screenshots prove it.
+
+**Stage 2. The trial.** The smallest window that shows a real document: text, headings, lists,
+quotes, code and tables, with wheel, scrollbar and Page keys. Placeholders for images, no code
+colours, no find, no menu. Layouts are made on the loader thread. It has the probe's `--t0`,
+first-frame report and `--bench-scroll`. *Runs:* `galley-next README.md`.
+Then the measurements of §4, screenshots side by side, and **the user decides: go on, wait, or
+stop.** If it stops, `galley-next` is deleted and stage 1 stays, being good by itself.
+
+**Stage 3. Reading.** Images (local, remote, `--offline`), code colours, links and going back,
+`<details>`, zoom, light and dark, reload, `--anchor`. If §4 allows it, exact layouts replace estimated
+heights; otherwise the present scheme is kept. *Runs:* a viewer to read with.
+
+**Stage 4. Doing.** Copy button, menu, find bar, notices, text selection, the welcome, Ctrl+O and
+drops, Ctrl+E, opening links outside. *Runs:* everything Galley does, and selection.
+
+**Stage 5. Side by side.** The full gate for both, independent reviews as for every milestone (plan
+§10), all of §4 again. The user reads with `galley-next` for as long as they like; the GTK version stays
+the default. Whatever they miss is fixed here.
+
+**Stage 6. The switch,** on the user's word alone: `galley-next` becomes `galley`, and what happens to
+the GTK version follows from question 3 in §6. The last GTK release stays downloadable, so going back is
+one command.
+
+## 4. What is measured, and what counts as good enough
+
+On the user's desktop, the two programs taking turns run by run (`scripts/bench-startup` does this, ABBA
+where load drifts), 20 runs each, medians with their interval, same documents and window size. Not
+under Xvfb, and not across days: our own figures for one file have ranged from 143 to 223 ms.
+
+| What | Documents | Must be |
+|---|---|---|
+| First frame, from spawn | one line, ripgrep README, list-1mb, table-1mb, code-1mb | at least 50 ms sooner on the ripgrep README; none later |
+| Scrolling at 3000 px/s: dropped frames, p99 busy | the same, and images.md | no more than GTK's on each |
+| A wheel step until it is on the screen | readme-200kb, maximised | no slower |
+| Laying out all of a document | the 1 MB fixtures, awesome-rust, huge-line, huge-cells | no slower; decides whether estimates go |
+| Private memory, at rest and after scrolling to the end | one line, awesome-rust, the 1 MB fixtures | no more than GTK's |
+| Selecting (stage 4): dragging, and scrolling by itself at the edge | list-1mb, table-1mb | no layout made; no dropped frame at 60 Hz |
+
+"First frame" must mean the same for both. GTK's is the end of its first paint after the document was
+drawn; the toolkit needs an equal point (§5, 1).
+
+Fidelity:
+
+- **Carried over whole:** every test of `galley-core` (the GFM, corpus and spec comparisons) and of the
+  shared modules, since that code is the same.
+- **Smoke:** the script takes the binary as a parameter, so each check runs on both as its feature
+  arrives. The real-input ones (xdotool) and those on links, `<details>`, reload, drops, copying and find
+  carry over. The Pango budgets become budgets of the same counters over the toolkit's layouts. The GL and
+  Cairo checks have no counterpart and are left out for the new program, by name.
+- **Height check:** it compares worker and view; if exact layouts replace estimates it has nothing left
+  to compare, and goes with them.
+- **Pictures:** all SVGs of the corpus go through `ImageFile` in stage 3, fetched once with the user's
+  leave. Each error or `is_whole` false goes to the toolkit's session.
+- **By eye:** a page of screenshot pairs, old and new, light and dark, for the user at stages 2 and 5.
+  Equal pixels cannot be asked for: the letters differ.
+
+## 5. What we need from the toolkit, in order
+
+**Before stage 2** (stages 0 and 1 need nothing):
+
+1. **To know that a frame was drawn:** a message or callback once a window's frame was handed to the X
+   server, with the time spent on it, and ideally when the server had read it. For the first-frame and
+   scroll measurements, and to start later work (images, file watching) only after the first frame.
+   Without it the trial cannot be judged.
+
+**Before stage 3:**
+
+2. **The pointer moving with no button down,** and leaving. docs/view.md says that `Moved` comes only
+   with a button down. The copy button appears on hover and links show their address on hover.
+3. **A tip for a part of a view,** for link addresses and why an image is missing. "Views have none".
+4. **Watching a file.** We would rather have it in the toolkit, or a small crate beside it, than
+   write it twice: Quoin may want it too. We need: written and closed, replaced by a rename (how editors
+   save), removed, come back; the target of a symbolic link; an error if it cannot be watched. It
+   should arrive as a message.
+5. **The desktop's light or dark setting,** if it is cheap: the theme's name (`Net/ThemeName`) is
+   what matters on Xfce, whose portal states no preference. Without it, `--theme` and the
+   toolkit's theme decide.
+
+**Before stage 6:**
+
+6. **Shaping,** at least kerning, depending on question 2 in §6.
+7. **A word on stability:** we pin a commit, so we need to be told what a newer one breaks.
+
+**Later, or never:** WebP (one image in our corpus) and BMP; input methods; an ellipsis at the end
+(cutting in the middle will do).
+
+**Not needed after all:** time between frames, if layouts are made on threads; colours with opacity
+(we mix them); rounded corners. Opening links and files we do ourselves with `xdg-open` and a launch token,
+keeping our rule that programs and launchers are never opened.
+
+On our side: `deny.toml` refuses git dependencies, so the toolkit and paranoid-codecs are allowed by
+name there, and their licences (MIT) join the notices.
+
+## 6. Questions for the user
+
+1. **Does the page keep GitHub's look, or take the classic colours?** Advice: GitHub's look for the page,
+   light or dark, with classic menu, bars and scrollbar around it. Code colours, alerts and badges are
+   made for a white or dark page.
+2. **May prose be shown without kerning for a while?** Advice: yes for the trial, and decide from the
+   screenshots of stage 2. If the difference bothers you there, shaping comes before stage 3.
+3. **What becomes of the GTK version for others?** Advice: it stays the released one through stage 5. At the
+   switch, the new one becomes the release only if text is shaped by then; until it is, keep the GTK
+   version as the public release, with security fixes only. Keeping both for good means every feature
+   twice, and I advise against that.
+
+## 7. Risks
+
+- **The trial flatters itself,** showing less than Galley does. So it lays out the same leaves, and
+  its limits are checked again in stage 5 with everything in.
+- **Faults found late in the toolkit.** The hostile fixtures (huge-line, huge-cells, huge-heading) run
+  in stage 2, not at the end.
+- **Images from the internet** would be decoded in Galley's own process; now glycin decodes PNG, JPEG, GIF
+  and SVG in another. The codecs forbid `unsafe` and bound their work; a panic must be contained to one image,
+  and stage 3 tests that with damaged files.
+- **Two versions drift apart.** During stages 3 to 5 the GTK version gets fixes and no features, unless the
+  user asks for one.

@@ -450,8 +450,9 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   program passes). Fixed, with the rung of each:
   - A hundred pictures of 1 x 32767 in a table's cell ended the program: `i32` overflow. No side of a picture is over
     65536 now (Eliminate), and places are added with `moved` and `seen_from`, which saturate (Substitute).
-  - `gio info` prints a file's name as it is, so one with a line end could say what its own type is, and be opened though
-    it is a program. Names with control characters are refused, and the last line counts (Eliminate).
+  - `gio info` prints a file's name before its type, and a review feared that a name with a line end could say what its
+    own type is. Tried afterwards: gio 2.88.0 shows a line end as an arrow, so here it cannot; other versions were not
+    tried. Names with control characters are refused all the same, and the last line counts (Eliminate).
   - A saved file closed its details, kept the way back into the old text, and more of the kind: `replace` reset the
     page's fields one by one. All that belongs to a document is one struct now, `Shown`, made whole (Eliminate).
   - Layouts by threads went on after they were of no use: they look at the newest one's number at each leaf (Engineer).

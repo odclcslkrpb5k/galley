@@ -549,3 +549,56 @@ Stage 5 measures it all again.
 lays out nothing on list-1mb, table-1mb and code-1mb; the longest of about 60 to 80 frames took 7.0, 7.5 and 12.8 ms.
 Held below the window for 2 s, so that it scrolls, only what comes into sight is laid out, and the longest frame
 took 9.0, 12.5 and 18.0 ms: one of 128 was over 16.7 ms, in code-1mb. Smoke checks that dragging lays nothing out.
+
+## Stage 5 of the paranoid-ui plan (2026-12-23): Galley and `galley-next` side by side
+
+`scripts/side-by-side`, on the user's desktop, in random turns, load 1.6 to 3.1. This is `galley-next` as stage 4 left it,
+before the fixes of the reviews; what they changed is below.
+
+| Medians | Galley | `galley-next` | sooner by (95 %) |
+|---|---|---|---|
+| spawn to first text, ms: one line | 169 | 68 | 101 (73 to 134) |
+| ripgrep README | 187 | 72 | 115 (83 to 149) |
+| list-1mb | 188 | 129 | 58 (48 to 82) |
+| table-1mb | 221 | 195 | 26 (1 to 47) |
+| code-1mb | 183 | 87 | 96 (71 to 119) |
+| start to all laid out, ms: list-1mb | 544 | 96 | 448 (374 to 470) |
+| table-1mb | 1273 | 185 | 1087 (1070 to 1206) |
+| code-1mb | 646 | 43 | 603 (567 to 685) |
+| awesome-rust | 336 | 64 | 272 (239 to 336) |
+| huge-line | 3099 | 66 | 3034 (2993 to 3092) |
+| huge-cells | 506 | 45 | 461 (436 to 537) |
+| wheel step to damage, ms, readme-200kb | 15.6 | 14.9 | 0.7 (-5.4 to 7.8): the same |
+
+First text has 20 runs each, whole layout 7, the wheel 95 steps.
+
+| Private memory, MB | at rest: Galley | `galley-next` | after scrolling to the end: Galley | `galley-next` |
+|---|---|---|---|---|
+| one line | 20.2 | 7.9 | | |
+| awesome-rust | 28.0 | 16.9 | | |
+| list-1mb | 36.7 | 23.1 | 43.2 | 28.0 |
+| table-1mb | 44.3 | 25.9 | 45.1 | **49.6** |
+| code-1mb | 36.9 | 20.6 | 43.6 | **47.7** |
+
+| Scrolling, one run each | dropped: Galley | `galley-next` | p99 busy, ms: Galley | `galley-next` |
+|---|---|---|---|---|
+| ripgrep README | 0 | 1 | 11.3 | 10.0 |
+| images | 0 | 1 | 10.8 | 8.6 |
+| readme-200kb | 0 | 0 | 10.5 | 8.4 |
+| list-1mb | 1 | 2 | 11.2 | 9.5 |
+| table-1mb | 5 | 1 | 18.5 | 7.4 |
+| code-1mb | 3 | 3 | 14.1 | 9.9 |
+
+Each program counts its own dropped frames, in its own way. Seen by another client (`pace`, readme-200kb): 2 late of 1835
+for Galley, none of 2017 for `galley-next`; the longest gap 57.6 and 24.4 ms.
+
+**After the fixes**, against the build above in random turns, load 2 (15 rounds, spawn to first text, medians in ms):
+list-1mb 129 before, 121 now; table-1mb 218, 194; code-1mb 112, 104; one line 80, 117; ripgrep README 91, 99. Quartiles
+are 30 to 130 ms apart, so none of these differences can be told from none. By the program's own clock on Xvfb, 60 runs
+each, one line took 49.0 before and 47.8 now, code.md 58.6 and 57.3, list-1mb 66.0 and 67.0: the same.
+
+
+Memory after scrolling to the end, after the fixes (fewer layouts are kept out of sight): table-1mb 34.5 MB, code-1mb 32.3,
+list-1mb 27.8, readme-200kb 47.6, less than Galley on every document. Measured at load 10 to 15, which memory does not
+mind much; the frames of that run say nothing. Those of a quieter one, one run each against the build before (load 2):
+table-1mb dropped 1 before and none after, code-1mb 2 and 2, readme-200kb 3 and 2; p99 busy 7.2, 9.4 and 8.5 ms after.

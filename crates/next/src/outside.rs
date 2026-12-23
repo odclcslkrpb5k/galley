@@ -52,7 +52,7 @@ pub(crate) enum OutsideError {
 }
 
 /// Whether a file may be opened at all. A name with a line end could pass for a line of what `gio`
-/// prints about it.
+/// prints about it, if `gio` did not show line ends as arrows (2.88.0 does).
 pub(crate) fn check(path: &Path) -> Result<(), OutsideError> {
     if path.as_os_str().as_bytes().iter().any(u8::is_ascii_control) {
         return Err(OutsideError::Name(path.to_path_buf()));

@@ -510,3 +510,30 @@ The programs' own counts of dropped frames cannot be compared: GTK's are of its 
 of when frames were sent (its counts are 0 to 7 a run, Galley's 0 to 3). Seen from outside, alike for both, gaps
 over 25 ms in one run: readme-200kb 5 against 0; list-1mb 4, 2; table-1mb 111, 5; code-1mb 15, 1 (of 1800 to
 3000 frames). images.md and the ripgrep README were not counted this way.
+
+## Stage 3 of the paranoid-ui plan (2026-12-23): `galley-next` with images, colours, links and reload
+
+As for stage 2 (same desktop, harness and toolkit), load 1.8 to 3.6. Both programs now colour code and load images.
+
+**From spawn to text in the window** (medians of 20, ms):
+
+| | Galley | trial | sooner (95%) |
+|---|---|---|---|
+| one line | 177 | 90 | 88 (71 to 103) |
+| ripgrep README | 202 | 100 | 102 (86 to 126) |
+| list-1mb | 205 | 116 | 89 (62 to 114) |
+| table-1mb | 223 | 215 | 7 (-7 to 38) |
+| code-1mb | 189 | 84 | 104 (72 to 139) |
+
+Against the stage 2 build in random turns (medians of 30): one line 97 before, 86 now; ripgrep README 85 before,
+90 now. Quartiles are 30 to 45 ms apart, so stage 3 made no difference that can be seen.
+
+**A wheel step to the window's change** (95 steps): median 12.0 against 11.7 ms (no difference); 90th percentile
+23.9 against 18.0.
+
+**Private memory, MB**, at rest: one line 20 against 8; awesome-rust 28, 16; list-1mb 36, 22; table-1mb 46, 25;
+code-1mb 37, 20. After scrolling to the end: readme-200kb 66, 48; code-1mb 44, 47: the colours of all the code passed
+are kept, and are what the trial did not have in stage 2 (21 and 20 there).
+
+**Scrolling:** seen from outside, gaps over 25 ms on readme-200kb: 6 against 3. Work per frame, 99th percentile, ms:
+ripgrep README 10.1 against 11.3; images.md 8.8, 7.9; readme-200kb 10.6, 8.9; code-1mb 15.3, 9.7.

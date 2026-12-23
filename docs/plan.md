@@ -71,7 +71,7 @@ scripts/third-party     THIRD-PARTY-NOTICES.md (§7, "Licences"); check-grammars
 scripts/screenshots     docs/screenshots/{light,dark}.png of demo.md, for the README
 scripts/wait-for        polls a command with a deadline (§8)
 .claude/hooks/          Claude Code hooks: guard-push and guard-wait, with table tests (§8)
-scripts/gate-steps      the gate's container steps; check-boundaries, check-test-floor, smoke,
+scripts/gate-steps      the gate's container steps; check-boundaries, check-test-floor, smoke, smoke-next,
                         lint-canary are its helpers; gen-fixtures and fetch-corpus make test data
 .githooks/pre-push      refuses a push whose tree has no gate stamp (§8)
 crates/core/            galley-core: library; no GTK, no I/O

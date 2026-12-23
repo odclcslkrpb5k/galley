@@ -5,7 +5,8 @@ asked for** (docs/perf-baseline.md, "Stage 0 again"). The first run gave 42; the
 waiting for fontconfig when it starts. A page with a character the usual font lacks gains less (51), and the
 first start ever 23. **Stage 1 is done** (2026-12-23, at the user's word): `crates/view`.
 **Stage 2 is built and measured** (2026-12-23, at the user's word): `crates/next`, results in §4 and
-docs/perf-baseline.md. **The user now decides: go on, wait, or stop.** Nothing of stage 3 is begun.
+docs/perf-baseline.md. **Stage 3 is built** (2026-12-23, at the user's word): `galley-next` is a viewer to read
+with; what came out differently is under the stage. **Stage 4 waits for the user.**
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
 Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
@@ -107,6 +108,21 @@ stop.** If it stops, `galley-next` is deleted and stage 1 stays, being good by i
 `<details>`, zoom, light and dark, reload, `--anchor`. If §4 allows it, exact layouts replace estimated
 heights; otherwise the present scheme is kept. *Runs:* a viewer to read with.
 
+As built (2026-12-23):
+
+- Exact heights replace the estimates as soon as threads have them (stage 2). The view keeps its place as a leaf
+  and an offset, so nothing jumps when images arrive, details close or the file is read again.
+- `galley-view` took the image fetching (`images`, with the decoder as a parameter) and the rules for when a saved
+  file is read again (`saving`); both programs use them. The watching itself is ours, an inotify thread.
+- A picture shown at another size than its own is made in that size on a thread; drawings are drawn anew, so an
+  enlarged SVG is sharp, where Galley's is blurred. WebP and BMP are not read (a box with the alt text).
+- Dark follows a theme named `*-dark`, or GTK's "prefer dark" setting in its settings.ini (GTK 3's or 4's), and
+  changes with them while the window is open. Galley looks at the theme's name, GTK 4's setting and the portal.
+- Links to other Markdown files open in a `galley-next` window of their own. Web links and other files are not opened
+  (stage 4): a notice says so, at the bottom of the window. That much of the notices came early.
+- Missing until the toolkit has hover: link addresses, and why an image is missing, as tips. The hand over links
+  and summaries works without it (`View::pointer`).
+
 **Stage 4. Doing.** Copy button, menu, find bar, notices, text selection, the welcome, Ctrl+O and
 drops, Ctrl+E, opening links outside. *Runs:* everything Galley does, and selection.
 
@@ -195,6 +211,8 @@ folder changed by another machine reports nothing (inotify). The theme comes as 
 is ours to look for. Without shared memory the server never says that it has read a frame. Shaping is
 large, and undecided. For 7, commits that need work from us get a line "Breaks:".
 
+**As of stage 3** (2026-12-23): 2, 3 and 5 are not begun; the toolkit's session will ask the user. 4 is ours now.
+
 **Not needed after all:** time between frames, if layouts are made on threads; colours with opacity
 (we mix them); rounded corners. Opening links and files we do ourselves with `xdg-open` and a launch token,
 keeping our rule that programs and launchers are never opened.
@@ -221,7 +239,8 @@ name there, and their licences (MIT) join the notices.
 - **Faults found late in the toolkit.** The hostile fixtures (huge-line, huge-cells, huge-heading) run
   in stage 2, not at the end.
 - **Images from the internet** would be decoded in Galley's own process; now glycin decodes PNG, JPEG, GIF
-  and SVG in another. The codecs forbid `unsafe` and bound their work, but `ImageFile` does not contain a panic: we
-  put `catch_unwind` around each read on the loading thread, and stage 3 tests it with damaged files.
+  and SVG in another. The codecs forbid `unsafe` and bound their work, but `ImageFile` does not contain a panic: a
+  `catch_unwind` around each read would do nothing, since release builds abort at a panic. Stage 3 tests damaged files
+  instead (none panicked). Before stage 6: unwind in the new program's release build, or decode in another process?
 - **Two versions drift apart.** During stages 3 to 5 the GTK version gets fixes and no features, unless the
   user asks for one.

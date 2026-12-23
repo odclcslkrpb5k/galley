@@ -63,4 +63,7 @@ scripts/test-install
 
 step "smoke"
 scripts/gen-fixtures >/dev/null
+scripts/smoke-next &
+next=$!
 scripts/smoke
+wait "$next"

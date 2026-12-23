@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use galley_core::model::Align;
-use galley_core::units::TableId;
+use galley_core::units::{ImageId, TableId};
 use galley_view::geometry::{MarkerPlace, Metrics};
 use galley_view::image::ImageTable;
-use galley_view::paint::{AttrKind, FontRole, LeafPaint, TextAttr};
+use galley_view::paint::{AttrKind, FontRole, LeafPaint, Target, TextAttr};
 use galley_view::table::{
     self, CELL_PAD_X_EM, CELL_PAD_Y_EM, ColumnSample, Grid, MIN_COLUMN_EM, TablePaint,
 };
@@ -31,13 +31,82 @@ pub(crate) type LayOut<'a> = dyn FnMut(&RichText, Option<i32>) -> Layout + 'a;
 pub(crate) type ColumnWidths = HashMap<TableId, Vec<i64>>;
 
 /// A leaf laid out: everything drawn in it, from its top left corner.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Laid {
     pub(crate) height: i64,
     pub(crate) fills: Vec<(Rect, Color)>,
-    pub(crate) texts: Vec<(Point, Layout)>,
-    /// Text cut off at a box's edge: the captions of images not shown.
-    pub(crate) captions: Vec<(Rect, Point, Layout)>,
+    pub(crate) texts: Vec<Text>,
+    pub(crate) images: Vec<Placed>,
+}
+
+/// A text in a leaf, and where the links in it are found.
+#[derive(Debug)]
+pub(crate) struct Text {
+    pub(crate) at: Point,
+    pub(crate) layout: Layout,
+    links: Links,
+}
+
+#[derive(Debug, Clone)]
+enum Links {
+    None,
+    /// The leaf's own.
+    Body,
+    /// Those of a table's cell.
+    Cell {
+        row: usize,
+        column: usize,
+    },
+    /// All of the text is one: a footnote's number.
+    All(Target),
+}
+
+/// An image's place, and its alt text for when it is not shown (cut off at the place's edge).
+#[derive(Debug)]
+pub(crate) struct Placed {
+    pub(crate) id: ImageId,
+    pub(crate) room: Rect,
+    pub(crate) caption: Option<(Point, Layout)>,
+}
+
+/// What a leaf looks like now, of no matter to its height.
+pub(crate) struct Now<'a> {
+    /// Whether the details that it is the summary of are open.
+    pub(crate) open: bool,
+    /// The colours of its code found so far.
+    pub(crate) tokens: Vec<TextAttr>,
+    /// Whether an image could not be loaded.
+    pub(crate) failed: &'a dyn Fn(ImageId) -> bool,
+}
+
+impl Laid {
+    /// The link at a point.
+    pub(crate) fn link_at<'p>(&'p self, paint: &'p LeafPaint, at: Point) -> Option<&'p Target> {
+        self.texts.iter().find_map(|text| {
+            let local = Point::new(at.x - text.at.x, at.y - text.at.y);
+            let spans = match &text.links {
+                Links::None => return None,
+                Links::Body => &paint.links,
+                Links::Cell { row, column } => {
+                    let row = paint.table.as_ref()?.rows.get(*row)?;
+                    &row.cells.get(*column)?.links
+                }
+                Links::All(target) => {
+                    return Rect::of(text.layout.size())
+                        .contains(local)
+                        .then_some(target);
+                }
+            };
+            if spans.is_empty() {
+                return None;
+            }
+            let byte = text.layout.index_at(local)?;
+            let span = spans
+                .iter()
+                .find(|span| (span.start..span.end).contains(&byte))?;
+            Some(&span.target)
+        })
+    }
 }
 
 /// How to lay out: the body's size, the colours, and the images' sizes.
@@ -86,13 +155,12 @@ impl Setup<'_> {
         TextSize::parts(u16::try_from(parts).unwrap_or(u16::MAX))
     }
 
-    /// Lays out a leaf for a view whose text is `width` wide. `open` says whether a summary's
-    /// details are.
+    /// Lays out a leaf for a view whose text is `width` wide.
     pub(crate) fn lay(
         self,
         paint: &LeafPaint,
         width: i64,
-        open: bool,
+        now: &Now<'_>,
         columns: &mut ColumnWidths,
         typeset: &mut LayOut<'_>,
     ) -> Laid {
@@ -102,9 +170,10 @@ impl Setup<'_> {
             let height = grid.height;
             (Content::Table { cells, grid }, height)
         } else {
+            let attrs: Vec<TextAttr> = paint.attrs.iter().chain(&now.tokens).copied().collect();
             let text = self.rich(
                 &paint.text,
-                &paint.attrs,
+                &attrs,
                 paint.font,
                 paint.align,
                 Some(own_width),
@@ -125,31 +194,49 @@ impl Setup<'_> {
                 .iter()
                 .map(|&(place, shade)| (rect(place), self.colors.shade(shade)))
                 .collect(),
-            texts: Vec::new(),
-            captions: Vec::new(),
+            ..Laid::default()
         };
         for MarkerPlace {
-            text, right, top, ..
+            text,
+            right,
+            top,
+            link,
         } in &geometry.markers
         {
-            self.marker(&mut laid, text, (*right, *top), typeset);
+            let links = link.clone().map_or(Links::None, Links::All);
+            self.marker(&mut laid, text, (*right, *top), links, typeset);
         }
         if let Some(place) = geometry.disclosure {
-            self.marker(&mut laid, if open { "▾" } else { "▸" }, place, typeset);
+            let text = if now.open { "▾" } else { "▸" };
+            self.marker(&mut laid, text, place, Links::None, typeset);
         }
         match content {
             Content::Text(layout) => {
                 let at = point(geometry.text_x, geometry.text_y);
-                self.place(&mut laid, at, layout, &paint.attrs, typeset);
+                let text = Text {
+                    at,
+                    layout,
+                    links: Links::Body,
+                };
+                self.place(&mut laid, text, &paint.attrs, now, typeset);
             }
             Content::Table { cells, .. } => {
                 let rows = paint.table.iter().flat_map(|table| &table.rows);
-                for ((layouts, origins), row) in cells.into_iter().zip(&geometry.cells).zip(rows) {
-                    let attrs = row.cells.iter().map(|cell| cell.attrs.as_slice());
+                for (row, ((layouts, origins), of)) in
+                    cells.into_iter().zip(&geometry.cells).zip(rows).enumerate()
+                {
+                    let attrs = of.cells.iter().map(|cell| cell.attrs.as_slice());
                     let attrs = attrs.chain(std::iter::repeat(&[][..]));
-                    for ((layout, &(x, y)), attrs) in layouts.into_iter().zip(origins).zip(attrs) {
+                    for (column, ((layout, &(x, y)), attrs)) in
+                        layouts.into_iter().zip(origins).zip(attrs).enumerate()
+                    {
                         if let Some(layout) = layout {
-                            self.place(&mut laid, point(x, y), layout, attrs, typeset);
+                            let text = Text {
+                                at: point(x, y),
+                                layout,
+                                links: Links::Cell { row, column },
+                            };
+                            self.place(&mut laid, text, attrs, now, typeset);
                         }
                     }
                 }
@@ -164,69 +251,65 @@ impl Setup<'_> {
         laid: &mut Laid,
         text: &str,
         (right, top): (i64, i64),
+        links: Links,
         typeset: &mut LayOut<'_>,
     ) {
         let text = self.rich(text, &[], FontRole::Body, Align::Start, None);
         let layout = typeset(&text, None);
         let left = right - i64::from(layout.size().w());
-        laid.texts.push((point(left, top), layout));
+        laid.texts.push(Text {
+            at: point(left, top),
+            layout,
+            links,
+        });
     }
 
-    /// Puts a text in the leaf, with a faint box and the alt text where it has an image.
+    /// Puts a text in the leaf, and the images that have room in it.
     fn place(
         self,
         laid: &mut Laid,
-        at: Point,
-        layout: Layout,
+        text: Text,
         attrs: &[TextAttr],
+        now: &Now<'_>,
         typeset: &mut LayOut<'_>,
     ) {
-        let has_images = attrs.iter().any(|attr| attr.kind.image().is_some());
-        // Collected first: placing a caption needs the leaf that the rooms borrow nothing of.
-        let rooms: Vec<_> = if has_images {
-            layout.rooms().collect()
-        } else {
-            Vec::new()
-        };
-        for (bytes, room) in rooms {
-            let of_room = |attr: &&TextAttr| attr.start == bytes.start;
-            let image = attrs
-                .iter()
-                .filter(of_room)
-                .find_map(|attr| attr.kind.image());
-            let room = room.moved(at.x, at.y);
-            self.placeholder(
-                laid,
-                room,
-                image
-                    .and_then(|image| self.images.info(image))
-                    .map_or("", |info| &info.alt),
-                typeset,
-            );
+        let images = attrs
+            .iter()
+            .filter_map(|attr| Some((attr.start, attr.kind.image()?)));
+        for (start, id) in images {
+            let room = text.layout.rooms().find(|(bytes, _)| bytes.start == start);
+            let Some((_, room)) = room else {
+                continue;
+            };
+            let room = room.moved(text.at.x, text.at.y);
+            let caption = self.caption(room, id, (now.failed)(id), typeset);
+            laid.images.push(Placed { id, room, caption });
         }
-        laid.texts.push((at, layout));
+        laid.texts.push(text);
     }
 
-    fn placeholder(self, laid: &mut Laid, room: Rect, alt: &str, typeset: &mut LayOut<'_>) {
-        let (x, y, w, h) = (room.x(), room.y(), room.w(), room.h());
-        let line = self.colors.faint(25);
-        laid.fills.extend([
-            (room, self.colors.faint(5)),
-            (Rect::new(x, y, w, 1), line),
-            (Rect::new(x, y + h - 1, w, 1), line),
-            (Rect::new(x, y, 1, h), line),
-            (Rect::new(x + w - 1, y, 1, h), line),
-        ]);
-        if alt.is_empty() || w < 8 || h < 8 {
-            return;
+    /// The alt text of an image not shown, marked if it could not be loaded.
+    fn caption(
+        self,
+        room: Rect,
+        id: ImageId,
+        failed: bool,
+        typeset: &mut LayOut<'_>,
+    ) -> Option<(Point, Layout)> {
+        // One line: a line end in an alt text is a space.
+        let alt = self.images.info(id)?.alt.replace('\n', " ");
+        let text = match (failed, alt.is_empty()) {
+            (true, true) => "⚠".to_owned(),
+            (true, false) => format!("⚠ {alt}"),
+            (false, _) => alt,
+        };
+        if text.is_empty() || room.w() < 8 || room.h() < 8 {
+            return None;
         }
         let face = self.face(Family::Sans, CAPTION_SCALE);
-        // One line: a line end in an alt text is a space.
-        let alt = alt.replace('\n', " ");
-        let layout = typeset(&RichText::new(alt, face, self.colors.faint(60)), None);
-        let top = y + (h - layout.size().h()) / 2;
-        laid.captions
-            .push((room, Point::new(x + CAPTION_PAD, top), layout));
+        let layout = typeset(&RichText::new(text, face, self.colors.faint(60)), None);
+        let top = room.y() + (room.h() - layout.size().h()) / 2;
+        Some((Point::new(room.x() + CAPTION_PAD, top), layout))
     }
 
     fn face(self, family: Family, scale: f64) -> TextFace {
@@ -350,8 +433,9 @@ impl Setup<'_> {
                     &[Mark::Room(Size::new(px(width), px(height)))]
                 }
                 AttrKind::AlertTitle(kind) => &[Mark::Color(colors.alert(kind))],
-                // Code's colours and finding are stages 3 and 4.
-                AttrKind::Token(_) | AttrKind::Found | AttrKind::FoundCurrent => &[],
+                AttrKind::Token(class) => &[Mark::Color(colors.token(class))],
+                // Finding is stage 4.
+                AttrKind::Found | AttrKind::FoundCurrent => &[],
             };
             for &mark in marks {
                 rich = rich.mark(bytes.clone(), mark);

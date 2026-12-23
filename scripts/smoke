@@ -475,32 +475,5 @@ for fixture in "${checked[@]}" "--wait-images target/fixtures/images.md" \
   n=$((n + 1))
 done
 
-# The trial on paranoid-ui (crates/next): every fixture reaches a first frame within the same
-# budgets, and is laid out whole by its threads with the heights the view gave.
-trial=${CARGO_TARGET_DIR:-target}/release/galley-next
-for fixture in "${fixtures[@]}" target/fixtures/one-line.md; do
-  first=$(timeout 60 "$trial" --exit-after-first-frame "$fixture" 2>&1) || first="exit $?: $first"
-  whole=$(timeout 60 "$trial" --check-heights "$fixture" 2>&1) || whole="exit $?: $whole"
-  bytes=$(grep -oE 'bytes_laid_out_before_first_frame=[0-9]+' <<<"$first" | cut -d= -f2 || true)
-  time_us=$(grep -oE 'since_main_us=[0-9]+' <<<"$first" | cut -d= -f2 || true)
-  if ! [[ "$bytes" =~ ^[0-9]+$ && "$time_us" =~ ^[0-9]+$ ]] ||
-    ((time_us > first_frame_time_budget_us || bytes > first_frame_byte_budget)); then
-    echo "smoke: trial: $fixture: no first frame within its budgets: $first" >&2
-    fail=1
-  fi
-  if ! grep -qE '^height_mismatches=0 whole_layout_us=[0-9]+ document_height=[1-9]' <<<"$whole"; then
-    echo "smoke: trial: $fixture: not laid out whole and alike: $whole" >&2
-    fail=1
-  fi
-  n=$((n + 2))
-done
-# Scrolled to the end.
-whole=$(timeout 60 "$trial" --bench-scroll target/fixtures/code.md 2>&1) || whole="exit $?: $whole"
-if ! grep -q 'reached_end=true' <<<"$whole"; then
-  echo "smoke: trial: code.md was not scrolled to its end: $whole" >&2
-  fail=1
-fi
-n=$((n + 1))
-
 if ((fail)); then exit 1; fi
 echo "smoke: $n runs ok; screenshots in $screens"

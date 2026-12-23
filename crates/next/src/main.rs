@@ -1,60 +1,108 @@
-//! galley-next: a trial of galley on the paranoid-ui toolkit (docs/paranoid-ui-plan.md, stage 2).
+//! galley-next: a trial of galley on the paranoid-ui toolkit (docs/paranoid-ui-plan.md, stage 3).
 //!
-//! Shows a document's text, code and tables, and scrolls it. Images are boxes with their alt text;
-//! code has no colours; there is no find, copying, links, reload or zoom key. It takes galley's
-//! command line, and passes over the options for what it does not have.
+//! A viewer to read with: text, code in colours, tables, images, links inside a document and to
+//! others, going back, details, zoom, light and dark, and reading the file again when it is saved.
+//! There is no copying, no find and no menu, and nothing is opened outside galley: that is stage 4.
+//! It takes galley's command line, and passes over the options for what it does not have.
 
 mod colors;
+mod desktop;
 mod output;
 mod page;
+mod pictures;
+mod probe;
 mod tops;
 mod typeset;
+mod watch;
 
-use std::process::ExitCode;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use colors::Colors;
 use galley_view::args::{self, Args, Mode, Theme};
 use galley_view::loading::load;
-use output::{print_line, report_error};
-use page::{AllLaid, Page, REFRESH};
+use output::report_error;
+use page::{AllLaid, Opened, Page};
 use paranoid_ui::{
-    App, FrameNews, Id, Options, Program, RunError, Size, UiError, Window, WindowId, run, theme,
+    App, FrameNews, Id, Launch, LaunchToken, MouseButton, Options, Program, Response, RunError,
+    Size, UiError, Window, WindowId, run, theme,
 };
+use pictures::Made;
+use probe::{Frames, Report, say};
+use watch::Reread;
 
 /// The window's default size and least size.
 const SIZE: Size = Size::new(900, 1000);
 const LEAST: Size = Size::new(200, 150);
+
+/// What was read, handed over once: messages are cloned, a document is not.
+type Parcel = Arc<Mutex<Option<Reread>>>;
+
+/// Another Markdown file, to open in a window of its own.
+#[derive(Debug, Clone)]
+struct Other {
+    path: PathBuf,
+    fragment: Option<String>,
+    zoom: f64,
+}
 
 #[derive(Debug, Clone)]
 enum Message {
     Frame(FrameNews),
     /// Threads have laid out the whole document.
     AllLaid(AllLaid),
+    /// A picture was made in the size it is drawn at.
+    Made(Made),
     /// The benchmark's scrolling is at the end.
     ReachedEnd,
+    /// Go back to before a jump, or forward again.
+    Travel {
+        back: bool,
+    },
+    Reload,
+    /// The file as it is now.
+    Reread(Parcel),
+    /// The desktop's settings have changed.
+    Desktop,
+    OpenFile {
+        path: PathBuf,
+        fragment: Option<String>,
+        zoom: f64,
+    },
+    /// The desktop's leave to open it in front.
+    Start(LaunchToken, Other),
+    /// Look whether the probe's report can be made.
+    Probe,
     Close,
 }
 
-/// What the benchmark records: when each frame was sent and what it took.
-#[derive(Debug, Default)]
-struct Frames {
-    sent: Vec<Instant>,
-    spent: Vec<Duration>,
+/// How far the program has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Nothing has been seen yet.
+    Opening,
+    Reading,
+    /// The benchmark scrolls, and is at the end.
+    Scrolling,
+    AtEnd,
 }
 
 struct Viewer {
     page: Id<Page>,
     window: WindowId,
+    file: PathBuf,
     args: Args,
     started: Instant,
     /// How long the first window waited for the file to be read and parsed.
     loader_wait: Duration,
-    shown: bool,
-    scrolling: bool,
-    at_end: bool,
+    is_dark: bool,
+    stage: Stage,
     frames: Frames,
+    report: Option<Report>,
 }
 
 impl Viewer {
@@ -65,46 +113,71 @@ impl Viewer {
         program.window(self.window).ok_or(UiError::Gone)
     }
 
+    /// Changes the page.
+    fn change(
+        &self,
+        program: &mut Program<Message>,
+        change: impl FnOnce(&mut Page) -> Response<Message>,
+    ) -> Result<(), UiError> {
+        self.page(program)?.update_view(self.page, change)
+    }
+
     /// The first frame, if this is it.
     fn first_frame(&mut self, program: &mut Program<Message>) -> Result<(), UiError> {
-        if self.shown {
+        if self.stage != Stage::Opening {
             return Ok(());
         }
-        self.shown = true;
+        self.stage = Stage::Reading;
         // A short document is laid out by the first frame, with no threads to wait for.
         if self.page(program)?.view(self.page)?.is_complete() {
             self.complete(program, Duration::ZERO)?;
         }
-        if !self.args.probe.exit_after_first_frame {
-            return Ok(());
+        if self.args.probe.exit_after_first_frame {
+            let counts = self.page(program)?.view(self.page)?.counts();
+            let report = Report::new(&self.args.probe, self.started, self.loader_wait, counts);
+            if probe::is_ready_at_once(&self.args.probe) {
+                say(&report.start)?;
+                program.quit();
+                return Ok(());
+            }
+            self.report = Some(report);
         }
-        let since_t0 = self
-            .args
-            .probe
-            .t0
-            .and_then(|t0| {
-                let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-                now.checked_sub(t0)
-            })
-            .map_or_else(
-                || "unknown".to_owned(),
-                |since| since.as_micros().to_string(),
-            );
-        let counts = self.page(program)?.view(self.page)?.counts();
-        say(format_args!(
-            "first_frame_us={since_t0} since_main_us={} loader_wait_us={} laid_out_before_first_frame={} \
-             bytes_laid_out_before_first_frame={} leaves={}",
-            self.started.elapsed().as_micros(),
-            self.loader_wait.as_micros(),
-            counts.laid_in_view,
-            counts.bytes_in_view,
-            counts.leaves,
-        ))?;
-        program.quit();
+        self.watch(program);
+        if self.report.is_some() {
+            probe::tick(program.proxy());
+            if let Some((x, y)) = self.args.probe.click_at {
+                let at = paranoid_ui::Point::new(x, y);
+                self.change(program, |page| page.click(at))?;
+            }
+            if let Some(new) = &self.args.probe.rewrite_with
+                && let Err(why) = std::fs::copy(new, &self.file)
+            {
+                report_error(why);
+            }
+        }
         Ok(())
     }
 
-    /// The whole document is laid out: reports how long that took, or starts to scroll.
+    /// Watches the file, and what says whether the desktop is dark.
+    fn watch(&self, program: &Program<Message>) {
+        let (proxy, file) = (program.proxy(), self.file.clone());
+        let watched = watch::watch(&self.file, move || proxy.send(reread(&file)).is_ok());
+        if let Err(why) = watched {
+            report_error(format_args!("changes of the file will not be seen: {why}"));
+        }
+        if self.args.theme == Theme::System {
+            let proxy = program.proxy();
+            for file in desktop::files() {
+                let proxy = proxy.clone();
+                let watched = watch::watch(&file, move || proxy.send(Message::Desktop).is_ok());
+                if let Err(why) = watched {
+                    report_error(format_args!("dark or light will not be followed: {why}"));
+                }
+            }
+        }
+    }
+
+    /// The whole document is laid out: reports how long that took.
     fn complete(&mut self, program: &mut Program<Message>, took: Duration) -> Result<(), UiError> {
         if self.args.probe.check_heights {
             let page = self.page(program)?.view(self.page)?;
@@ -120,45 +193,97 @@ impl Viewer {
         Ok(())
     }
 
-    fn start_scroll(&mut self, program: &mut Program<Message>) -> Result<(), UiError> {
-        if self.args.probe.bench_scroll && !self.scrolling {
-            self.scrolling = true;
-            let page = self.page;
-            self.page(program)?.update_view(page, Page::start_bench)?;
+    fn frame(&mut self, program: &mut Program<Message>, news: FrameNews) -> Result<(), UiError> {
+        let FrameNews::Sent { at, spent } = news else {
+            return Ok(());
+        };
+        if matches!(self.stage, Stage::Scrolling | Stage::AtEnd) {
+            self.frames.add(at, spent);
+            if self.stage == Stage::AtEnd {
+                match self.frames.report() {
+                    Some(report) => say(report)?,
+                    None => report_error("--bench-scroll: no frames were recorded"),
+                }
+                program.quit();
+                return Ok(());
+            }
+        }
+        self.first_frame(program)?;
+        self.change(program, Page::after_frame)?;
+        if self.args.probe.bench_scroll && self.stage == Stage::Reading {
+            self.stage = Stage::Scrolling;
+            self.change(program, Page::start_bench)?;
         }
         Ok(())
     }
 
-    fn scroll_report(&self) -> Option<String> {
-        let mut gaps: Vec<_> = self
-            .frames
-            .sent
-            .windows(2)
-            .filter_map(|pair| match pair {
-                [before, after] => Some(after.duration_since(*before)),
-                _ => None,
-            })
-            .collect();
-        let mut busy = self.frames.spent.clone();
-        gaps.sort_unstable();
-        busy.sort_unstable();
-        // As in the GTK version: over one and a half refresh intervals, a frame was missed.
-        let dropped = gaps.iter().filter(|&&gap| gap * 2 > REFRESH * 3).count();
-        Some(format!(
-            "scroll_frames={} reached_end={} refresh_us={} refresh_known=false \
-             median_interval_us={} p99_interval_us={} max_interval_us={} dropped={dropped} \
-             p50_busy_us={} p99_busy_us={} max_busy_us={}",
-            gaps.len(),
-            self.at_end,
-            REFRESH.as_micros(),
-            percentile(&gaps, 50)?.as_micros(),
-            percentile(&gaps, 99)?.as_micros(),
-            gaps.last()?.as_micros(),
-            percentile(&busy, 50)?.as_micros(),
-            percentile(&busy, 99)?.as_micros(),
-            busy.last()?.as_micros(),
-        ))
+    /// Prints the probe's report and ends, if all it waits for has come.
+    fn probe(&mut self, program: &mut Program<Message>) -> Result<(), UiError> {
+        let Some(report) = &self.report else {
+            return Ok(());
+        };
+        let page = self.page(program)?.view(self.page)?;
+        if let Some(line) = report.finished(&self.args.probe, page) {
+            say(line)?;
+            program.quit();
+        }
+        Ok(())
     }
+
+    fn open_other(&mut self, program: &mut Program<Message>, other: Other) {
+        if let Some(report) = &mut self.report {
+            report.opened = Some(other.path);
+            return;
+        }
+        program.launch(Launch::new("Galley"), move |token| {
+            Message::Start(token, other)
+        });
+    }
+
+    /// Starts a viewer for another file, with this one's options.
+    fn start_other(&self, token: &LaunchToken, other: &Other) -> std::io::Result<()> {
+        let mut command = Command::new(own_program(&std::env::current_exe()?));
+        command.args(options_for(&self.args, other));
+        command.stdin(Stdio::null());
+        token.give_to(&mut command);
+        let mut child = command.spawn().inspect_err(|_| token.failed())?;
+        // Waited for, so that no dead process is left behind.
+        drop(thread::spawn(move || child.wait()));
+        Ok(())
+    }
+}
+
+/// This program's path: replaced since it started (a new build), Linux names it "... (deleted)", and
+/// the new one is where the old one was.
+fn own_program(path: &Path) -> PathBuf {
+    path.to_str()
+        .and_then(|name| name.strip_suffix(" (deleted)"))
+        .map_or_else(|| path.to_path_buf(), PathBuf::from)
+}
+
+/// The command line that shows another file as this one is shown.
+fn options_for(args: &Args, other: &Other) -> Vec<OsString> {
+    let mut options: Vec<OsString> = Vec::new();
+    match args.theme {
+        Theme::System => {}
+        Theme::Light => options.push("--theme=light".into()),
+        Theme::Dark => options.push("--theme=dark".into()),
+    }
+    if args.offline {
+        options.push("--offline".into());
+    }
+    options.push(format!("--zoom={:.0}", other.zoom * 100.0).into());
+    if let Some(fragment) = &other.fragment {
+        options.push(format!("--anchor={fragment}").into());
+    }
+    options.push("--".into());
+    options.push(other.path.clone().into_os_string());
+    options
+}
+
+/// Reads the file again, for the message that brings it.
+fn reread(file: &Path) -> Message {
+    Message::Reread(Arc::new(Mutex::new(Some(watch::reread(file)))))
 }
 
 impl App for Viewer {
@@ -171,34 +296,63 @@ impl App for Viewer {
         message: Message,
     ) -> Result<(), UiError> {
         match message {
-            Message::Frame(FrameNews::Sent { at, spent }) => {
-                if self.scrolling {
-                    self.frames.sent.push(at);
-                    self.frames.spent.push(spent);
-                    if self.at_end {
-                        if let Some(report) = self.scroll_report() {
-                            say(report)?;
-                        } else {
-                            report_error("--bench-scroll: no frames were recorded");
-                        }
-                        program.quit();
-                    }
-                    return Ok(());
-                }
-                self.first_frame(program)?;
-                self.start_scroll(program)
-            }
-            Message::Frame(FrameNews::Read { .. }) => Ok(()),
+            Message::Frame(news) => self.frame(program, news),
             Message::AllLaid(laid) => {
-                let page = self.page;
-                self.page(program)?
-                    .update_view(page, |page| page.take(&laid))?;
+                self.change(program, |page| page.take(&laid))?;
                 self.complete(program, laid.took)
             }
+            Message::Made(made) => self.change(program, |page| page.take_picture(made)),
             Message::ReachedEnd => {
-                self.at_end = true;
+                self.stage = Stage::AtEnd;
                 Ok(())
             }
+            Message::Travel { back } => self.change(program, |page| page.travel(back)),
+            Message::Reload => {
+                let (proxy, file) = (program.proxy(), self.file.clone());
+                // If the program ends meanwhile, there is nobody to tell.
+                drop(thread::spawn(move || drop(proxy.send(reread(&file)))));
+                Ok(())
+            }
+            Message::Reread(parcel) => {
+                let read = parcel.lock().unwrap_or_else(PoisonError::into_inner).take();
+                match read {
+                    Some(Ok(loaded)) => self.change(program, |page| page.replace(loaded)),
+                    Some(Err(why)) => self.change(program, |page| {
+                        page.show_notice(format!("shown as it was before: {why}"))
+                    }),
+                    None => Ok(()),
+                }
+            }
+            Message::Desktop => {
+                let is_dark = desktop::is_dark();
+                if is_dark == self.is_dark {
+                    return Ok(());
+                }
+                self.is_dark = is_dark;
+                let colors = Colors::new(is_dark);
+                program.set_theme(look(colors));
+                self.change(program, |page| page.recolor(colors))
+            }
+            Message::OpenFile {
+                path,
+                fragment,
+                zoom,
+            } => {
+                let other = Other {
+                    path,
+                    fragment,
+                    zoom,
+                };
+                self.open_other(program, other);
+                Ok(())
+            }
+            Message::Start(token, other) => match self.start_other(&token, &other) {
+                Ok(()) => Ok(()),
+                Err(why) => self.change(program, |page| {
+                    page.show_notice(format!("cannot open {}: {why}", other.path.display()))
+                }),
+            },
+            Message::Probe => self.probe(program),
             Message::Close => {
                 program.close(self.window);
                 Ok(())
@@ -207,32 +361,40 @@ impl App for Viewer {
     }
 }
 
-/// Prints a report. One that cannot be printed ends the program with an error.
-fn say(report: impl std::fmt::Display) -> Result<(), UiError> {
-    print_line(report).then_some(()).ok_or(UiError::Gone)
-}
-
-/// The value at `percent` in sorted `values`, nearest-rank.
-fn percentile<T: Copy>(sorted: &[T], percent: usize) -> Option<T> {
-    let rank = (sorted.len().saturating_mul(percent)).div_ceil(100);
-    sorted.get(rank.saturating_sub(1)).copied()
-}
-
-fn show(args: Args, file: std::path::PathBuf, started: Instant) -> Result<bool, RunError> {
-    let title = file.file_name().map_or_else(
-        || "Galley".to_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    // Read and parsed while the toolkit connects.
-    let reading = thread::spawn(move || load(&file).map_err(|why| why.to_string()));
-    let colors = Colors::new(args.theme == Theme::Dark);
-    let mut options = Options::new("galley-next");
+/// The toolkit's look for a page of these colours.
+fn look(colors: Colors) -> theme::Theme {
     let mut look = theme::CLASSIC;
     look.view = colors.page;
     look.text_on_view = colors.ink;
     // The page is the window: no frame of panel around it.
     look.panel_padding = 0;
-    options.theme = look;
+    if colors.dark {
+        // The scrollbar, beside a dark page.
+        look.face = colors.faint(25);
+        look.light = colors.faint(40);
+        look.shade = colors.faint(10);
+        look.trough = colors.faint(8);
+        look.text = colors.ink;
+    }
+    look
+}
+
+fn show(args: Args, file: PathBuf, started: Instant) -> Result<bool, RunError> {
+    let title = file.file_name().map_or_else(
+        || "Galley".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    // Read and parsed while the toolkit connects.
+    let path = file.clone();
+    let reading = thread::spawn(move || load(&path).map_err(|why| why.to_string()));
+    let is_dark = match args.theme {
+        Theme::System => desktop::is_dark(),
+        Theme::Light => false,
+        Theme::Dark => true,
+    };
+    let colors = Colors::new(is_dark);
+    let mut options = Options::new("galley-next");
+    options.theme = look(colors);
     let mut loaded_well = true;
     run(options, |program| {
         let asked = Instant::now();
@@ -251,11 +413,24 @@ fn show(args: Args, file: std::path::PathBuf, started: Instant) -> Result<bool, 
         };
         let loader_wait = asked.elapsed();
         let proxy = program.proxy();
-        let zoom = args.zoom;
+        let opened = Opened {
+            path: file.clone(),
+            anchor: args.anchor.clone(),
+            offline: args.offline,
+            colors,
+            zoom: args.zoom,
+            bare: args.probe.check_heights,
+            color_all: args.probe.wait_highlights,
+        };
         let opened = program.open(Window::new(title).size(SIZE), |ui| {
             ui.on_frame(|news| Some(Message::Frame(news)));
+            ui.on_button(|button| match button {
+                MouseButton::Back => Some(Message::Travel { back: true }),
+                MouseButton::Forward => Some(Message::Travel { back: false }),
+                MouseButton::Left | MouseButton::Middle | MouseButton::Right => None,
+            });
             let root = ui.root();
-            let page = ui.add_view(root, Page::new(loaded, colors, zoom, proxy), LEAST)?;
+            let page = ui.add_view(root, Page::new(loaded, opened, proxy), LEAST)?;
             ui.focus(page)?;
             Ok(page)
         })?;
@@ -263,13 +438,14 @@ fn show(args: Args, file: std::path::PathBuf, started: Instant) -> Result<bool, 
         Ok(Viewer {
             page,
             window,
+            file,
             args,
             started,
             loader_wait,
-            shown: false,
-            scrolling: false,
-            at_end: false,
+            is_dark,
+            stage: Stage::Opening,
             frames: Frames::default(),
+            report: None,
         })
     })
     .map(|()| true)
@@ -304,10 +480,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn percentile_is_nearest_rank() {
-        let values = [10, 20, 30, 40];
-        assert_eq!(percentile(&values, 50), Some(20));
-        assert_eq!(percentile(&values, 99), Some(40));
-        assert_eq!(percentile::<i32>(&[], 50), None);
+    fn another_file_opens_as_this_one_is_shown() {
+        let given = ["--theme=dark", "--offline", "a.md"].map(OsString::from);
+        let args = args::parse(given).expect("parsed");
+        let other = Other {
+            path: PathBuf::from("-b.md"),
+            fragment: Some("use".to_owned()),
+            zoom: 1.25,
+        };
+        let options = options_for(&args, &other);
+        assert_eq!(
+            options,
+            [
+                "--theme=dark",
+                "--offline",
+                "--zoom=125",
+                "--anchor=use",
+                "--",
+                "-b.md"
+            ]
+        );
+        let again = args::parse(options).expect("parsed");
+        assert_eq!(again.file, Some(other.path));
+        assert_eq!((again.theme, again.offline), (Theme::Dark, true));
+    }
+
+    #[test]
+    fn a_rebuilt_program_is_found_where_it_was() {
+        let path = |name: &str| own_program(Path::new(name));
+        assert_eq!(path("/x/galley (deleted)"), Path::new("/x/galley"));
+        assert_eq!(path("/x/galley"), Path::new("/x/galley"));
     }
 }

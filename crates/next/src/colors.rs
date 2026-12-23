@@ -3,6 +3,7 @@
 
 use galley_core::model::AlertKind;
 use galley_view::geometry::Shade;
+use galley_view::highlight::TokenClass;
 use galley_view::paint::BarColor;
 use paranoid_ui::Color;
 
@@ -53,6 +54,24 @@ impl Colors {
             AlertKind::Important => ((0x82, 0x50, 0xdf), (0xab, 0x7d, 0xf8)),
             AlertKind::Warning => ((0x9a, 0x67, 0x00), (0xd2, 0x99, 0x22)),
             AlertKind::Caution => ((0xcf, 0x22, 0x2e), (0xf8, 0x51, 0x49)),
+        };
+        let (red, green, blue) = if self.dark { dark } else { light };
+        Color::rgb(red, green, blue)
+    }
+
+    /// GitHub's colours for highlighted code.
+    pub(crate) fn token(self, class: TokenClass) -> Color {
+        let (light, dark) = match class {
+            TokenClass::Comment => ((0x59, 0x63, 0x6e), (0x91, 0x98, 0xa1)),
+            TokenClass::Keyword => ((0xcf, 0x22, 0x2e), (0xff, 0x7b, 0x72)),
+            TokenClass::String => ((0x0a, 0x30, 0x69), (0xa5, 0xd6, 0xff)),
+            TokenClass::Escape | TokenClass::Tag | TokenClass::Inserted => {
+                ((0x11, 0x63, 0x29), (0x7e, 0xe7, 0x87))
+            }
+            TokenClass::Constant => ((0x05, 0x50, 0xae), (0x79, 0xc0, 0xff)),
+            TokenClass::Function => ((0x66, 0x39, 0xba), (0xd2, 0xa8, 0xff)),
+            TokenClass::Type | TokenClass::Variable => ((0x95, 0x38, 0x00), (0xff, 0xa6, 0x57)),
+            TokenClass::Deleted => ((0x82, 0x07, 0x1e), (0xff, 0xa1, 0x98)),
         };
         let (red, green, blue) = if self.dark { dark } else { light };
         Color::rgb(red, green, blue)

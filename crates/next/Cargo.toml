@@ -1,6 +1,6 @@
 [package]
 name = "galley-next"
-description = "A trial of galley on paranoid-ui (docs/paranoid-ui-plan.md, stage 2). Not released."
+description = "A trial of galley on paranoid-ui (docs/paranoid-ui-plan.md, stage 3). Not released."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,8 @@ license.workspace = true
 galley-core.workspace = true
 galley-view.workspace = true
 paranoid-ui.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

@@ -419,3 +419,12 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   widget's font size in pixels (absolute) and `TextSetup::of` takes it for points: 10 pt becomes 13.3 pt. The
   trial copies this so that the two compare. Whether to correct it is the user's choice, since it changes
   a look they are used to.
+- 2026-12-23: Stage 3 of the paranoid-ui plan, approved by the user: `galley-next` is a viewer to read with (the plan
+  lists what came out differently). Image fetching and the rules for rereading a saved file moved to `galley-view`,
+  so both programs share them. Its smoke run is a script of its own, `scripts/smoke-next`, which the gate runs beside
+  `scripts/smoke`. Checks of "back" and "forward" go through a place that a key without effect would not
+  lead to: the first draft would have passed with dead keys (Engineer).
+- 2026-12-23: The plan's `catch_unwind` around image decoding cannot work: a release build aborts at a panic. Instead a
+  test cuts small PNG, JPEG, GIF and SVG files off at every byte and replaces every byte, and none may panic (Engineer;
+  over 1000 were refused, none panicked). It cannot prove that no file ever will. Containing one would take `panic =
+  "unwind"` for the trial, or decoding in another process as glycin does: to decide before it replaces Galley.

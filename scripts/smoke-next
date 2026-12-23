@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Smoke run of the trial on paranoid-ui (crates/next), as scripts/smoke is galley's: every fixture
+# reaches a first frame within the same budgets and is laid out whole by its threads with the heights
+# the view gave; then links, details, images, colours, reloading, keys, buttons and the wheel, for
+# real where it matters (xdotool). Runs inside the build container, beside scripts/smoke.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ -z "${DISPLAY:-}" ]]; then
+  # Far from the numbers that scripts/smoke tries at the same time.
+  exec xvfb-run -a -n 170 -s "-screen 0 1280x1024x24" "$0" "$@"
+fi
+trial=${CARGO_TARGET_DIR:-target}/release/galley-next
+XDG_CONFIG_HOME=$(mktemp -d)
+work=$(mktemp -d)
+export XDG_CONFIG_HOME
+trap 'rm -rf "$XDG_CONFIG_HOME" "$work"' EXIT
+fixtures=(crates/core/tests/data/corpus/*/input.md target/fixtures/{readme-200kb,list-1mb,table-1mb,wide-table,code,code-1mb,huge-line,huge-cells,huge-heading,one-line}.md)
+links=target/fixtures/links.md
+
+fail=0 n=0
+bad() {
+  echo "smoke-next: $*" >&2
+  fail=1
+}
+field() { grep -oE "(^| )$1=[^ ]+" <<<"$2" | cut -d= -f2- || true; }
+# is_number A...: every one is a whole number (an empty field in (( )) would count as 0).
+is_number() {
+  local each
+  for each; do [[ "$each" =~ ^[0-9]+$ ]] || return 1; done
+}
+# probe_run VAR ARGS...: a run that must exit 0 with a report, which goes in VAR.
+probe_run() {
+  local into=$1 out
+  shift
+  n=$((n + 1))
+  out=$(timeout 60 "$trial" --offline --exit-after-first-frame "$@" 2>&1) || out="exit $?: $out"
+  grep -q '^first_frame_us=' <<<"$out" || bad "$*: no report: $out"
+  printf -v "$into" '%s' "$out"
+}
+# pointed VAR TITLE FILE ACTIONS...: a run that reports 3 s after its first frame, given what
+# xdotool does meanwhile with the pointer at 120,44 in the window (on the first line).
+pointed() {
+  local into=$1 title=$2 file=$3 window pid out
+  shift 3
+  n=$((n + 1))
+  timeout 60 "$trial" --offline --exit-after-first-frame --report-after=3 "$file" >"$work/log" 2>&1 &
+  pid=$!
+  if window=$(timeout 20 xdotool search --sync --onlyvisible --name "$title" | head -1) && [[ -n "$window" ]]; then
+    eval "$(xdotool getwindowgeometry --shell "$window")"
+    # No window manager gives it the keyboard here.
+    xdotool windowfocus --sync "$window" mousemove $((X + 120)) $((Y + 44)) sleep 0.3 "$@"
+  else
+    bad "$file: no window to point at"
+  fi
+  wait "$pid" || true
+  out=$(<"$work/log")
+  printf -v "$into" '%s' "$out"
+}
+
+for fixture in "${fixtures[@]}"; do
+  probe_run first "$fixture"
+  whole=$(timeout 60 "$trial" --check-heights "$fixture" 2>&1) || whole="exit $?: $whole"
+  n=$((n + 1))
+  bytes=$(field bytes_laid_out_before_first_frame "$first") time_us=$(field since_main_us "$first")
+  if ! is_number "$bytes" "$time_us" || ((time_us > 5000000 || bytes > 32768)); then
+    bad "$fixture: no first frame within its budgets: $first"
+  fi
+  grep -qE '^height_mismatches=0 whole_layout_us=[0-9]+ document_height=[1-9]' <<<"$whole" ||
+    bad "$fixture: not laid out whole and alike: $whole"
+done
+# Scrolled to the end, over code that gets its colours meanwhile, and over images.
+for fixture in target/fixtures/{code,images}.md; do
+  whole=$(timeout 60 "$trial" --offline --bench-scroll "$fixture" 2>&1) || whole="exit $?: $whole"
+  n=$((n + 1))
+  grep -q 'reached_end=true' <<<"$whole" || bad "$fixture was not scrolled to its end: $whole"
+done
+
+# A link inside the document leads where --anchor opens it; one to nowhere says so.
+probe_run anchored --anchor=end --click-at=1,1 "$links"
+probe_run clicked --click-at=120,44 "$links"
+probe_run noticed --click-at=120,44 target/fixtures/missing.md
+end=$(field top_leaf "$anchored")
+if ! is_number "$end" || ((end < 100)) || [[ "$(field top_leaf "$clicked")" != "$end" ]]; then
+  bad "the top link did not lead to --anchor=end: $clicked / $anchored"
+fi
+probe_run unknown --anchor=nowhere --click-at=1,1 "$links"
+for run in "$noticed" "$unknown"; do
+  [[ "$(field notices "$run")" == 1 ]] || bad "no notice of a name that is not there: $run"
+done
+# One to another Markdown file opens that, in a viewer of its own; one to the web is not opened.
+printf '[%s](other.md#end)\n' "$(printf 'link %.0s' {1..60})" >"$work/first.md"
+printf '[%s](https://example.com/)\n' "$(printf 'link %.0s' {1..60})" >"$work/web.md"
+cp "$links" "$work/other.md"
+probe_run other --click-at=120,44 "$work/first.md"
+probe_run web --click-at=120,44 "$work/web.md"
+[[ "$(field opened "$other")" == "$work/other.md" ]] || bad "a link to a file did not open it: $other"
+[[ "$(field opened "$web")" == none && "$(field notices "$web")" == 1 ]] || bad "a web link: $web"
+
+# Details open where their summary is clicked, and only there.
+probe_run closed target/fixtures/details.md --click-at=120,900
+probe_run open target/fixtures/details.md --click-at=120,44
+shut=$(field document_height "$closed") tall=$(field document_height "$open")
+if ! is_number "$shut" "$tall" || ((tall < shut * 5)); then
+  bad "details did not open by a click: $closed / $open"
+fi
+
+# Images: five are shown; a missing file and one that is none are not. All code gets its colours.
+probe_run pictures --wait-images target/fixtures/images.md
+[[ "$(field images_loaded "$pictures") $(field images_failed "$pictures")" == "5 2" ]] ||
+  bad "not five images and two failures: $pictures"
+probe_run colored --wait-highlights target/fixtures/code.md
+[[ "$(field code_highlighted "$colored") $(field code_pending "$colored")" == "6 0" ]] ||
+  bad "not all code was coloured: $colored"
+
+# A file written over is read again, through a symlink too.
+ln -s doc.md "$work/link.md"
+for name in doc link; do
+  cp target/fixtures/code.md "$work/doc.md"
+  probe_run reloaded --rewrite-with="$links" "$work/$name.md"
+  [[ "$(field reloads "$reloaded")" == 1 && "$(field leaves "$reloaded")" == "$(field leaves "$colored")" ]] ||
+    bad "$name.md was not read again: $reloaded"
+  [[ "$(field document_height "$reloaded")" == "$(field document_height "$clicked")" ]] ||
+    bad "$name.md is not shown as it is now: $reloaded / $clicked"
+done
+
+# For real: a link followed, and back by each way there is; then forward, which leads somewhere else
+# than where the view is only because going back works.
+for back in 'key alt+Left' 'key BackSpace' 'click 8'; do
+  # shellcheck disable=SC2086 # two words each
+  pointed there 'links\.md' "$links" click 1 sleep 0.2 $back
+  [[ "$(field top_leaf "$there")" == 0 ]] || bad "$back did not lead back: $there"
+done
+for forward in 'key alt+Right' 'click 9'; do
+  # shellcheck disable=SC2086
+  pointed there 'links\.md' "$links" click 1 sleep 0.2 key alt+Left sleep 0.2 $forward
+  [[ "$(field top_leaf "$there")" == "$end" ]] || bad "$forward did not lead forward: $there"
+done
+# A link to another file opens a window for it, which Ctrl+W closes.
+"$trial" --offline "$work/first.md" >"$work/log" 2>&1 &
+pid=$!
+n=$((n + 1))
+if window=$(timeout 20 xdotool search --sync --onlyvisible --name 'first\.md' | head -1) && [[ -n "$window" ]]; then
+  eval "$(xdotool getwindowgeometry --shell "$window")"
+  xdotool windowfocus --sync "$window" mousemove $((X + 120)) $((Y + 44)) sleep 0.3 click 1
+  if second=$(timeout 20 xdotool search --sync --onlyvisible --name 'other\.md' | head -1) && [[ -n "$second" ]]; then
+    xdotool windowfocus --sync "$second" key ctrl+w windowfocus --sync "$window" key ctrl+w
+  else
+    bad "no window opened for other.md: $(<"$work/log")"
+    kill "$pid"
+  fi
+else
+  bad "no window for first.md: $(<"$work/log")"
+  kill "$pid"
+fi
+wait "$pid" || bad "first.md did not end well: $(<"$work/log")"
+# The desktop turns dark while the window is open.
+mkdir -p "$XDG_CONFIG_HOME/gtk-3.0"
+timeout 60 "$trial" --offline --exit-after-first-frame --report-after=3 "$links" >"$work/log" 2>&1 &
+pid=$!
+n=$((n + 1))
+sleep 1
+printf '[Settings]\ngtk-application-prefer-dark-theme=1\n' >"$XDG_CONFIG_HOME/gtk-3.0/settings.ini"
+wait "$pid" || true
+turned=$(<"$work/log")
+probe_run dark --click-at=1,1 "$links"
+probe_run told --theme=light --click-at=1,1 "$links"
+rm "$XDG_CONFIG_HOME/gtk-3.0/settings.ini"
+[[ "$(field dark "$turned")" == true ]] || bad "the page did not turn dark with the desktop: $turned"
+[[ "$(field dark "$dark") $(field dark "$told")" == "true false" ]] || bad "not dark as told: $dark / $told"
+# Zoom by keys and by the wheel, and back to 100 %: the same height as at first.
+pointed plain 'links\.md' "$links" sleep 0.1
+pointed larger 'links\.md' "$links" key ctrl+plus sleep 0.2 keydown ctrl click 4 keyup ctrl
+pointed same 'links\.md' "$links" key ctrl+plus sleep 0.2 key ctrl+0
+was=$(field document_height "$plain") now=$(field document_height "$larger")
+if ! is_number "$was" "$now" || ((now * 100 < was * 115)); then
+  bad "Ctrl+plus and Ctrl+wheel did not make the text larger: $plain / $larger"
+fi
+[[ "$(field document_height "$same")" == "$was" ]] || bad "Ctrl+0 did not undo Ctrl+plus: $same"
+# Ctrl+R reads the file again.
+pointed again 'links\.md' "$links" key ctrl+r
+[[ "$(field reloads "$again")" == 1 ]] || bad "Ctrl+R did not read the file again: $again"
+
+if ((fail)); then exit 1; fi
+echo "smoke-next: $n runs ok"

@@ -408,6 +408,8 @@ dependencies = [
  "galley-core",
  "galley-view",
  "paranoid-ui",
+ "rustix",
+ "thiserror",
 ]
 
 [[package]]

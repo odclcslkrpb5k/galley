@@ -1,4 +1,4 @@
-//! Where each leaf starts. Estimates at first, exact as leaves are laid out.
+//! Where each leaf starts.
 
 /// The leaves' starts, from the first one's, and where the last ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,21 +40,6 @@ impl Tops {
     fn leaves(&self) -> usize {
         self.0.len().saturating_sub(1)
     }
-
-    /// Gives leaves their exact heights: `heights` in the order of the leaves.
-    pub(crate) fn set(&mut self, heights: &[(usize, i64)]) {
-        let mut exact = heights.iter().peekable();
-        let (mut before, mut shift) = (0, 0);
-        for (leaf, top) in self.0.iter_mut().enumerate() {
-            let old = *top;
-            // The leaf that ends here is the one before.
-            if let Some(&(_, height)) = exact.next_if(|(of, _)| of + 1 == leaf) {
-                shift += height - (old - before);
-            }
-            *top = old + shift;
-            before = old;
-        }
-    }
 }
 
 #[cfg(test)]
@@ -63,17 +48,6 @@ mod tests {
 
     fn tops() -> Tops {
         Tops::new([10, 20, 30, 40].into_iter())
-    }
-
-    #[test]
-    fn exact_heights_move_what_is_below() {
-        let mut tops = tops();
-        tops.set(&[(1, 25), (3, 5)]);
-        assert_eq!(tops, Tops::new([10, 25, 30, 5].into_iter()));
-        tops.set(&[(0, 0), (1, 1), (2, 2), (3, 3)]);
-        assert_eq!(tops, Tops::new([0, 1, 2, 3].into_iter()));
-        tops.set(&[]);
-        assert_eq!(tops.end(), 6);
     }
 
     #[test]
@@ -93,6 +67,12 @@ mod tests {
         assert_eq!(tops.between(9, 11), 0..2);
         assert_eq!(tops.between(10, 61), 1..4);
         assert_eq!(tops.between(-50, 5000), 0..4);
+    }
+
+    #[test]
+    fn a_hidden_leaf_is_never_the_one_at_a_height() {
+        let tops = Tops::new([10, 0, 0, 20].into_iter());
+        assert_eq!((tops.leaf_at(9), tops.leaf_at(10)), (0, 3));
     }
 
     #[test]

@@ -428,3 +428,17 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   test cuts small PNG, JPEG, GIF and SVG files off at every byte and replaces every byte, and none may panic (Engineer;
   over 1000 were refused, none panicked). It cannot prove that no file ever will. Containing one would take `panic =
   "unwind"` for the trial, or decoding in another process as glycin does: to decide before it replaces Galley.
+- 2026-12-23: Stage 4 of the paranoid-ui plan, approved by the user: `galley-next` does what Galley does, and text can be
+  selected (the plan lists what came out differently). Addresses for copying and the text between two places are in
+  `galley_view::copying`, for both programs. A selection is two places in the text, tinted over what is painted.
+- 2026-12-23: Found by the new smoke checks: Shift+Enter in the find bar went forwards (an entry's own message knows no
+  Shift; Enter is now left to the window, Eliminate). A report could give a height from before the threads were
+  done; each now waits for them (Engineer). "A link to a program is refused" passed because the file was missing;
+  it now links to a real one and asks for the refusal's words (Engineer).
+- 2026-12-23: `scripts/smoke-next` runs in three parts at once, each on an X server of its own (over 70 s in one, 50 so).
+  The race for /tmp/.X11-unix came back there at once: the script makes the directory itself now, and a part that has
+  no X server says so and stops, instead of failing every check (Engineer).
+- 2026-12-23: My mistake: a here-document inside another with the same end word cut an inline script short, and the rest,
+  meant for the container, ran in the shell on the user's desktop. It changed nothing (every write was refused, no
+  window matched). It was the second inline script broken by nested quoting that day. Eliminate: a script that contains
+  another goes into a file by the Write tool, never inline.

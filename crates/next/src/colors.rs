@@ -47,6 +47,24 @@ impl Colors {
         Color::rgb(0xff, 0xd9, 0x33).over(self.page, 128)
     }
 
+    /// Behind what was found; the current match is written in black.
+    pub(crate) fn found(self, is_current: bool) -> Color {
+        if is_current {
+            Color::rgb(0xff, 0x96, 0x32)
+        } else {
+            self.link.over(self.page, 77)
+        }
+    }
+
+    /// The tint over selected text.
+    pub(crate) fn selection(self) -> [u8; 3] {
+        if self.dark {
+            [0x44, 0x93, 0xf8]
+        } else {
+            [0x09, 0x69, 0xda]
+        }
+    }
+
     pub(crate) fn alert(self, kind: AlertKind) -> Color {
         let (light, dark) = match kind {
             AlertKind::Note => ((0x09, 0x69, 0xda), (0x44, 0x93, 0xf8)),

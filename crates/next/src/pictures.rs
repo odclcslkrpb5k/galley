@@ -9,7 +9,7 @@ use std::thread;
 use galley_core::units::ImageId;
 use galley_view::image::MAX_SIDE;
 use galley_view::images::{self, Decoded, ImageError, examine};
-use paranoid_ui::{DrawingFonts, Image, ImageFile, ImageFormat, Proxy, Size};
+use paranoid_ui::{DrawingFonts, Image, ImageFile, ImageFormat, NoFonts, Proxy, Size};
 
 use crate::Message;
 use crate::typeset::px;
@@ -73,6 +73,16 @@ pub(crate) fn decode(
         },
         natural: (own.w().into(), own.h().into()),
     })
+}
+
+/// A drawing of our own, which has no text, in a size.
+pub(crate) fn drawing(file: &[u8], size: Size) -> Option<Image> {
+    let image = ImageFile::new(file).ok()?.read(size, &NoFonts).ok()?.image;
+    if image.size() == size {
+        Some(image)
+    } else {
+        stretched(&image, size)
+    }
 }
 
 impl Picture {

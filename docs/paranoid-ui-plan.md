@@ -6,7 +6,8 @@ waiting for fontconfig when it starts. A page with a character the usual font la
 first start ever 23. **Stage 1 is done** (2026-12-23, at the user's word): `crates/view`.
 **Stage 2 is built and measured** (2026-12-23, at the user's word): `crates/next`, results in §4 and
 docs/perf-baseline.md. **Stage 3 is built** (2026-12-23, at the user's word): `galley-next` is a viewer to read
-with; what came out differently is under the stage. **Stage 4 waits for the user.**
+with. **Stage 4 is built** (2026-12-23, at the user's word): it copies, selects, finds, and opens other programs.
+What came out differently is under each stage. **Stage 5 waits for the user.**
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
 Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
@@ -126,6 +127,21 @@ As built (2026-12-23):
 **Stage 4. Doing.** Copy button, menu, find bar, notices, text selection, the welcome, Ctrl+O and
 drops, Ctrl+E, opening links outside. *Runs:* everything Galley does, and selection.
 
+As built (2026-12-23):
+
+- Selecting: by dragging, by word (double click), by block (triple click), Shift+click to extend, Ctrl+A. Ctrl+C or
+  the menu copies; the middle button pastes elsewhere. The text comes out as shown, table cells apart by tabs.
+  A link that is dragged over is not followed. Reading the file again takes the selection away.
+- The toolkit tells a view of no movement without a button. It does ask for the pointer's shape at each movement,
+  so that question tells what is under it (`page/hover.rs`), and a timer sees it leave. With that the copy button
+  shows on hover as in Galley, and a link's address or a missing image's reason stands in a line at the
+  bottom left. When the toolkit has hover, this file is what changes.
+- The find bar is the toolkit's row above the page, the menu and the file dialog are the toolkit's own.
+- Other programs are started through `xdg-open`, `gio` and `gtk-launch`. What Galley lets the user choose an
+  application for (a file that one might run) opens its folder here, with a notice: the toolkit has no chooser.
+- In the dark, bars, menus and dialogs take their colours from the page: the classic ones are bright.
+- Still less than Galley: WebP and BMP, that chooser, and the portal's word on dark or light.
+
 **Stage 5. Side by side.** The full gate for both, independent reviews as for every milestone (plan
 §10), all of §4 again. The user reads with `galley-next` for as long as they like; the GTK version stays
 the default. Whatever they miss is fixed here.
@@ -171,6 +187,8 @@ Fidelity:
   to compare, and goes with them.
 - **Pictures:** all SVGs of the corpus go through `ImageFile` in stage 3, fetched once with the user's
   leave. Each error or `is_whole` false goes to the toolkit's session.
+  *Done 2026-12-23:* 762 SVGs linked from the corpus. None is refused, fails or comes out blank; one is not whole
+  (a GitHub Actions badge, `youki-dev/youki` basic.yml), and none takes over 0.5 s in a release build.
 - **By eye:** a page of screenshot pairs, old and new, light and dark, for the user at stages 2 and 5.
   Equal pixels cannot be asked for: the letters differ.
 

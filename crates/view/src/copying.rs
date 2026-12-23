@@ -6,12 +6,15 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::Path;
 
 use galley_core::Document;
 use galley_core::model::Inlines;
-use galley_core::units::{CodeBlockId, TableId};
+use galley_core::units::{CodeBlockId, LeafId, TableId};
 
-use crate::paint::{AttrKind, FontRole, LeafPaint, TextAttr};
+use crate::image::ImageSource;
+use crate::links;
+use crate::paint::{AttrKind, FontRole, LeafPaint, Target, TextAttr};
 use crate::table::RowPaint;
 
 /// Where a point falls in a laid-out leaf's text.
@@ -37,6 +40,8 @@ pub(crate) const COPY_IMAGE: &str = "Copy image address";
 pub(crate) const COPY_PARAGRAPH: &str = "Copy paragraph";
 pub(crate) const COPY_HEADING: &str = "Copy heading";
 pub(crate) const COPY_ROW: &str = "Copy row";
+/// The menu's last item.
+pub const COPY_DOCUMENT: &str = "Copy document as Markdown";
 pub(crate) const COPY_TABLE: &str = "Copy table";
 
 /// What is under the pointer in a paint, as the view found it.
@@ -181,6 +186,178 @@ fn shown(text: &str) -> String {
     text.replace(Inlines::OBJECT, "").trim().to_owned()
 }
 
+/// A link's address, ready to paste: a URL as it is, a relative path made absolute (from the
+/// document, as following it would), a fragment as `#name`.
+#[must_use]
+pub fn link_address<S: std::hash::BuildHasher>(
+    target: &Target,
+    document: Option<&Path>,
+    anchors: &HashMap<String, LeafId, S>,
+) -> Option<String> {
+    match target {
+        Target::Uri(uri) => Some(uri.clone()),
+        Target::Relative { path, fragment } => {
+            let resolved = document.map_or_else(
+                || path.clone(),
+                |document| {
+                    let is_repository = |folder: &Path| folder.join(".git").exists();
+                    links::resolve_path(document, path, &is_repository)
+                        .display()
+                        .to_string()
+                },
+            );
+            Some(match fragment {
+                Some(fragment) => format!("{resolved}#{fragment}"),
+                None => resolved,
+            })
+        }
+        Target::Missing(name) => Some(format!("#{name}")),
+        // The name it goes by (the shortest, if several name the same place).
+        Target::Leaf(leaf) => anchors
+            .iter()
+            .filter(|(_name, at)| *at == leaf)
+            .map(|(name, _at)| name)
+            .min_by_key(|name| (name.len(), name.as_str()))
+            .map(|name| format!("#{name}")),
+    }
+}
+
+/// An image's address: a URL as it is, a path made absolute.
+#[must_use]
+pub fn image_address(source: &ImageSource, document: Option<&Path>) -> String {
+    match source {
+        ImageSource::Url(url) => url.clone(),
+        ImageSource::Path(path) => document.map_or_else(
+            || path.clone(),
+            |document| {
+                let is_repository = |folder: &Path| folder.join(".git").exists();
+                links::resolve_path(document, path, &is_repository)
+                    .display()
+                    .to_string()
+            },
+        ),
+    }
+}
+
+/// A place between two characters of the text shown: of a paint, or of a table piece's cell (its row
+/// in the piece, and its column). Places are in the order of the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    pub paint: usize,
+    pub cell: Option<(usize, usize)>,
+    pub byte: usize,
+}
+
+impl Place {
+    /// Before everything.
+    pub const START: Self = Self {
+        paint: 0,
+        cell: None,
+        byte: 0,
+    };
+    /// After everything.
+    pub const END: Self = Self {
+        paint: usize::MAX,
+        cell: Some((usize::MAX, usize::MAX)),
+        byte: usize::MAX,
+    };
+
+    /// The bytes between two places in one text (a paint's or a cell's), if any of it is.
+    #[must_use]
+    pub fn range_in(
+        from: Self,
+        to: Self,
+        paint: usize,
+        cell: Option<(usize, usize)>,
+        length: usize,
+    ) -> Option<Range<usize>> {
+        let at = (paint, cell);
+        if at < (from.paint, from.cell) || at > (to.paint, to.cell) {
+            return None;
+        }
+        let start = if at == (from.paint, from.cell) {
+            from.byte.min(length)
+        } else {
+            0
+        };
+        let end = if at == (to.paint, to.cell) {
+            to.byte.min(length)
+        } else {
+            length
+        };
+        (start < end).then_some(start..end)
+    }
+}
+
+/// A gap between paints below this belongs to one list or one block: copied, a line end and no
+/// empty line.
+const SMALL_GAP_EM: f64 = 0.5;
+
+/// The text between two places, as shown: cells apart by tabs, rows and the pieces of a paragraph or
+/// code block by line ends, blocks by an empty line. Paints that are not `shown` (in closed details)
+/// are left out, and so are images.
+pub fn selected_text(
+    paints: &[LeafPaint],
+    from: Place,
+    to: Place,
+    shown: &dyn Fn(usize) -> bool,
+) -> String {
+    let mut out = String::new();
+    let mut last: Option<(usize, Option<usize>)> = None;
+    let selected = paints.iter().enumerate().skip(from.paint);
+    for (index, paint) in selected.take_while(|(index, _)| *index <= to.paint) {
+        if !shown(index) {
+            continue;
+        }
+        let mut add = |cell: Option<(usize, usize)>, text: &str| {
+            let range = Place::range_in(from, to, index, cell, text.len());
+            let Some(text) = range.and_then(|range| text.get(range)) else {
+                return;
+            };
+            let text = text.replace(Inlines::OBJECT, "");
+            if cell.is_none() && text.is_empty() {
+                return;
+            }
+            let row = cell.map(|(row, _)| row);
+            out.push_str(match last {
+                None => "",
+                Some((paint, before)) if paint == index && before == row => "\t",
+                Some((paint, _)) if paint == index => "\n",
+                Some((before, _)) => separator(paints, before, paint),
+            });
+            last = Some((index, row));
+            match cell {
+                Some(_) => out.push_str(&text.replace('\n', " ")),
+                None => out.push_str(&text),
+            }
+        };
+        match &paint.table {
+            Some(table) => {
+                for (row, cells) in table.rows.iter().enumerate() {
+                    for (column, cell) in cells.cells.iter().enumerate() {
+                        add(Some((row, column)), &cell.text);
+                    }
+                }
+            }
+            None => add(None, &paint.text),
+        }
+    }
+    out
+}
+
+/// What stands between two paints when they are copied.
+fn separator(paints: &[LeafPaint], before: usize, paint: &LeafPaint) -> &'static str {
+    let Some(last) = paints.get(before) else {
+        return "";
+    };
+    let table = |of: &LeafPaint| of.table.as_ref().map(|table| table.columns.table);
+    let is_one = last.source == paint.source
+        || (table(last).is_some() && table(last) == table(paint))
+        || (last.code_block.is_some() && last.code_block == paint.code_block)
+        || (last.summary_of.is_none() && last.gap_below_em + paint.gap_above_em < SMALL_GAP_EM);
+    if is_one { "\n" } else { "\n\n" }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +481,56 @@ mod tests {
             text_of(&choices_at(&paints, &code, 1), COPY_PARAGRAPH),
             Some("second")
         );
+    }
+
+    fn paints_of(markdown: &str) -> Vec<LeafPaint> {
+        crate::paint::paint_document(&galley_core::load(markdown.as_bytes()))
+    }
+
+    #[test]
+    fn everything_selected_is_copied_as_shown() {
+        let paints = paints_of(
+            "# Title\n\nSome *text* ![x](x.png).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\nlet x;\n```\n",
+        );
+        let text = selected_text(&paints, Place::START, Place::END, &|_| true);
+        assert_eq!(
+            text,
+            "Title\n\nSome text .\n\none\ntwo\n\na\tb\n1\t2\n\nlet x;"
+        );
+    }
+
+    #[test]
+    fn a_part_is_copied_from_its_first_byte_to_its_last() {
+        let paints = paints_of(
+            "First one.\n\n<details><summary>s</summary>\n\nhid\n\n</details>\n\nLast one.\n",
+        );
+        let last = paints.len() - 1;
+        let place = |paint, byte| Place {
+            paint,
+            cell: None,
+            byte,
+        };
+        let shown = |at: usize| paints.get(at).is_some_and(|paint| paint.details.is_empty());
+        let text = |from, to| selected_text(&paints, from, to, &shown);
+        assert_eq!(text(place(0, 6), place(0, 9)), "one");
+        assert_eq!(text(place(0, 6), place(last, 4)), "one.\n\ns\n\nLast");
+        assert_eq!(text(place(0, 6), place(0, 6)), "");
+        // Bytes past the end, or inside a character, copy nothing and do not panic.
+        let paints = paints_of("né\n");
+        let text = |from, to| selected_text(&paints, from, to, &|_| true);
+        assert_eq!(text(place(0, 2), place(0, 3)), "");
+        assert_eq!(text(place(0, 1), place(0, 99)), "é");
+    }
+
+    #[test]
+    fn cells_are_selected_in_reading_order() {
+        let paints = paints_of("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n");
+        let at = |row, column, byte| Place {
+            paint: 0,
+            cell: Some((row, column)),
+            byte,
+        };
+        let text = selected_text(&paints, at(0, 1, 0), at(2, 0, 1), &|_| true);
+        assert_eq!(text, "b\n1\t2\n3");
     }
 }

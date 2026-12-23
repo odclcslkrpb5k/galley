@@ -73,13 +73,64 @@ pub(crate) struct Placed {
 pub(crate) struct Now<'a> {
     /// Whether the details that it is the summary of are open.
     pub(crate) open: bool,
-    /// The colours of its code found so far.
+    /// The colours of its code found so far, and the marks of a search.
     pub(crate) tokens: Vec<TextAttr>,
     /// Whether an image could not be loaded.
     pub(crate) failed: &'a dyn Fn(ImageId) -> bool,
 }
 
+impl Text {
+    /// Whether it can be selected: a marker cannot.
+    fn is_selectable(&self) -> bool {
+        match self.links {
+            Links::Body | Links::Cell { .. } => true,
+            Links::None | Links::All(_) => false,
+        }
+    }
+
+    /// The row and column of the cell it is in, if it is in a table.
+    fn cell(&self) -> Option<(usize, usize)> {
+        match self.links {
+            Links::Cell { row, column } => Some((row, column)),
+            Links::Body | Links::None | Links::All(_) => None,
+        }
+    }
+}
+
+/// How far a number is from a stretch of them.
+fn outside(at: i32, from: i32, length: i32) -> i32 {
+    (from - at).max(at - (from + length)).max(0)
+}
+
 impl Laid {
+    /// The texts that can be selected, each with its cell if it is in a table.
+    pub(crate) fn selectable(&self) -> impl Iterator<Item = (Option<(usize, usize)>, &Text)> {
+        self.texts
+            .iter()
+            .filter(|text| text.is_selectable())
+            .map(|text| (text.cell(), text))
+    }
+
+    /// The leaf's own text, or that of a cell.
+    pub(crate) fn text_in(&self, cell: Option<(usize, usize)>) -> Option<&Text> {
+        self.selectable()
+            .find_map(|(of, text)| (of == cell).then_some(text))
+    }
+
+    /// The place between two characters nearest to a point: in the text nearest to it, first by
+    /// height, so that beside a table's row the row counts.
+    pub(crate) fn nearest(&self, at: Point) -> Option<(Option<(usize, usize)>, usize)> {
+        let (cell, text) = self.selectable().min_by_key(|(_, text)| {
+            let size = text.layout.size();
+            (
+                outside(at.y, text.at.y, size.h()),
+                outside(at.x, text.at.x, size.w()),
+            )
+        })?;
+        let local = Point::new(at.x - text.at.x, at.y - text.at.y);
+        Some((cell, text.layout.nearest(local)))
+    }
+
     /// The link at a point.
     pub(crate) fn link_at<'p>(&'p self, paint: &'p LeafPaint, at: Point) -> Option<&'p Target> {
         self.texts.iter().find_map(|text| {
@@ -434,8 +485,11 @@ impl Setup<'_> {
                 }
                 AttrKind::AlertTitle(kind) => &[Mark::Color(colors.alert(kind))],
                 AttrKind::Token(class) => &[Mark::Color(colors.token(class))],
-                // Finding is stage 4.
-                AttrKind::Found | AttrKind::FoundCurrent => &[],
+                AttrKind::Found => &[Mark::Behind(colors.found(false))],
+                AttrKind::FoundCurrent => &[
+                    Mark::Behind(colors.found(true)),
+                    Mark::Color(Color::rgb(0, 0, 0)),
+                ],
             };
             for &mark in marks {
                 rich = rich.mark(bytes.clone(), mark);

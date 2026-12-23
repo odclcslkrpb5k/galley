@@ -537,3 +537,15 @@ are kept, and are what the trial did not have in stage 2 (21 and 20 there).
 
 **Scrolling:** seen from outside, gaps over 25 ms on readme-200kb: 6 against 3. Work per frame, 99th percentile, ms:
 ripgrep README 10.1 against 11.3; images.md 8.8, 7.9; readme-200kb 10.6, 8.9; code-1mb 15.3, 9.7.
+
+## Stage 4 of the paranoid-ui plan (2026-12-23): `galley-next` with copying, selection, find and other programs
+
+**From spawn to text in the window**, against the stage 3 build in random turns (medians of 60, ms):
+one line 82 before, 88 now; ripgrep README 84 before, 86 now. Quartiles are 29 to 80 ms apart, so a difference of
+this size cannot be told from none; four medians of four are a little later, though (20 rounds gave 7 and 6 ms).
+Stage 5 measures it all again.
+
+**Selecting**, by a real drag (Xvfb, `--report-after`'s `laid_out`, `frames`, `longest_us`): dragging within the view
+lays out nothing on list-1mb, table-1mb and code-1mb; the longest of about 60 to 80 frames took 7.0, 7.5 and 12.8 ms.
+Held below the window for 2 s, so that it scrolls, only what comes into sight is laid out, and the longest frame
+took 9.0, 12.5 and 18.0 ms: one of 128 was over 16.7 ms, in code-1mb. Smoke checks that dragging lays nothing out.

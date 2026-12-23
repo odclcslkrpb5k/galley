@@ -29,6 +29,19 @@ pub struct Loaded {
     pub code_texts: Vec<String>,
 }
 
+/// An empty document: for a window that has no file yet.
+#[must_use]
+pub fn nothing() -> Loaded {
+    Loaded {
+        paints: Vec::new(),
+        anchors: HashMap::new(),
+        details: Vec::new(),
+        images: Vec::new(),
+        code: HashMap::new(),
+        code_texts: Vec::new(),
+    }
+}
+
 /// Reads, parses and paints the document: everything up to its text layout, off the main thread.
 ///
 /// # Errors

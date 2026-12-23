@@ -2,7 +2,6 @@
 //! is over it, and the right-click menu. `copying.rs` decides what each copies; this finds what
 //! is under the pointer, draws the button and puts text on the clipboard.
 
-use std::path::Path;
 use std::time::Duration;
 
 use gtk::prelude::*;
@@ -14,19 +13,14 @@ use crate::render::text::{self, Palette};
 use crate::units;
 use galley_core::model::AlertKind;
 use galley_core::units::CodeBlockId;
-use galley_view::copying::{self, Choice, Under};
+use galley_view::copying::{self, COPY_DOCUMENT, Choice, Under, image_address, link_address};
 use galley_view::geometry::Rect;
-use galley_view::image::ImageSource;
-use galley_view::links;
-use galley_view::paint::Target;
 
 /// The copy button's size and its distance from the code block's edges, in em.
 const BUTTON_EM: f64 = 1.6;
 const BUTTON_INSET_EM: f64 = 0.3;
 /// How long the button shows a tick after copying.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
-/// The menu's last item.
-pub(in crate::document_view) const COPY_DOCUMENT: &str = "Copy document as Markdown";
 
 /// The view's copying state.
 #[derive(Debug, Default)]
@@ -344,56 +338,5 @@ impl DocumentView {
             let rect = self.copy_button(block)?;
             Some((rect.x + rect.width / 2, rect.y + rect.height / 2))
         })
-    }
-}
-
-/// A link's address, ready to paste: a URL as it is, a relative path made absolute (from the
-/// document, as following it would), a fragment as `#name`.
-fn link_address(
-    target: &Target,
-    document: Option<&Path>,
-    anchors: &std::collections::HashMap<String, galley_core::units::LeafId>,
-) -> Option<String> {
-    match target {
-        Target::Uri(uri) => Some(uri.clone()),
-        Target::Relative { path, fragment } => {
-            let resolved = document.map_or_else(
-                || path.clone(),
-                |document| {
-                    let is_repository = |folder: &Path| folder.join(".git").exists();
-                    links::resolve_path(document, path, &is_repository)
-                        .display()
-                        .to_string()
-                },
-            );
-            Some(match fragment {
-                Some(fragment) => format!("{resolved}#{fragment}"),
-                None => resolved,
-            })
-        }
-        Target::Missing(name) => Some(format!("#{name}")),
-        // The name it goes by (the shortest, if several name the same place).
-        Target::Leaf(leaf) => anchors
-            .iter()
-            .filter(|(_name, at)| *at == leaf)
-            .map(|(name, _at)| name)
-            .min_by_key(|name| (name.len(), name.as_str()))
-            .map(|name| format!("#{name}")),
-    }
-}
-
-/// An image's address: a URL as it is, a path made absolute.
-fn image_address(source: &ImageSource, document: Option<&Path>) -> String {
-    match source {
-        ImageSource::Url(url) => url.clone(),
-        ImageSource::Path(path) => document.map_or_else(
-            || path.clone(),
-            |document| {
-                let is_repository = |folder: &Path| folder.join(".git").exists();
-                links::resolve_path(document, path, &is_repository)
-                    .display()
-                    .to_string()
-            },
-        ),
     }
 }

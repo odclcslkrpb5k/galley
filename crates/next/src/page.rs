@@ -9,14 +9,22 @@
 //! What can wait until there is something to see (images, code's colours) starts after a frame, and
 //! is collected by a timer that runs only while something is under way.
 
+mod find;
+mod hover;
+mod select;
+mod welcome;
+
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use galley_core::model::anchor_name;
-use galley_core::units::{DetailsId, ImageId, LeafId, TableId};
+use galley_core::units::{CodeBlockId, DetailsId, ImageId, LeafId, TableId};
+use galley_view::copying::code_block_ranges;
 use galley_view::geometry::Metrics;
 use galley_view::highlighting::{HighlightCounts, Highlighting};
 use galley_view::image::ImageTable;
@@ -27,16 +35,19 @@ use galley_view::navigation::{self, Action, History, WheelZoom};
 use galley_view::paint::{LeafPaint, Target, first_paint_of};
 use galley_view::units;
 use paranoid_ui::{
-    Context, DrawingFonts, Family, Image, Key, Measure, Modifiers, MouseButton, Painter, Point,
-    Pointer, Proxy, Rect, Response, RichText, Scroll, Size, TextFace, TextSize, Typefaces,
-    Typesetter, View, ViewEvent,
+    Action as DropAction, Context, DragOver, DrawingFonts, Family, Got, Image, Key, Measure,
+    Modifiers, MouseButton, Painter, Point, Pointer, Proxy, Rect, Response, RichText, Scroll, Size,
+    Taking, TextFace, TextSize, Typefaces, Typesetter, Verdict, View, ViewEvent,
 };
 
 use crate::Message;
 use crate::colors::Colors;
+use crate::outside::{self, Outside};
 use crate::pictures::{Made, Maker, Picture, decode};
 use crate::tops::Tops;
 use crate::typeset::{ColumnWidths, Laid, LayOut, Now, Placed, Setup, px};
+
+pub(crate) use hover::COPY_SELECTED;
 
 /// Space around the document, in em, as in the GTK version.
 const MARGIN_EM: f64 = 2.0;
@@ -51,11 +62,18 @@ const NEAR: usize = 128;
 const FEW: usize = 64;
 
 /// The timers: the benchmark's next step, a look at what threads have found, the view having been
-/// still for a while, and the end of a notice.
+/// still for a while, the end of a notice, a look whether the pointer is still there, the end of a
+/// copy button's tick, and scrolling while text is selected beyond the view.
 const BENCH: u32 = 0;
 const COLLECT: u32 = 1;
 const STILL: u32 = 2;
 const NOTICE: u32 = 3;
+const HOVER: u32 = 4;
+const COPIED: u32 = 5;
+const SCROLL: u32 = 6;
+
+/// How files come when they are dropped.
+const FILES: &str = "text/uri-list";
 
 const COLLECT_EVERY: Duration = Duration::from_millis(16);
 /// Images are asked for when the view has not moved for this long: not all that a fling passes.
@@ -136,6 +154,19 @@ struct Look {
     width: i64,
 }
 
+impl Look {
+    /// The font of notices and the like: a little smaller than the body's.
+    fn caption(self) -> TextFace {
+        let parts = units::round_px(self.metrics.em_px * 0.85 * 64.0);
+        TextFace {
+            family: Family::Sans,
+            bold: false,
+            italic: false,
+            size: TextSize::parts(u16::try_from(parts).unwrap_or(u16::MAX)),
+        }
+    }
+}
+
 /// The exact height of every leaf, from threads.
 #[derive(Debug, Clone)]
 pub(crate) struct AllLaid {
@@ -173,6 +204,8 @@ pub(crate) struct Counts {
 /// What a click would act on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Hit {
+    /// The copy button of a code block.
+    Copy(CodeBlockId),
     Link(Target),
     Summary(DetailsId),
 }
@@ -184,7 +217,8 @@ type Spot = Option<(usize, f64)>;
 /// What is shown, how, and from where: what the program is told to do.
 #[derive(Debug, Clone)]
 pub(crate) struct Opened {
-    pub(crate) path: PathBuf,
+    /// None: the welcome.
+    pub(crate) path: Option<PathBuf>,
     pub(crate) anchor: Option<String>,
     pub(crate) offline: bool,
     pub(crate) colors: Colors,
@@ -206,6 +240,9 @@ pub(crate) struct Page {
     tables: HashMap<TableId, Vec<usize>>,
     /// Which details are open.
     open: Vec<bool>,
+    code_texts: Vec<String>,
+    /// The paints of each code block.
+    code_blocks: HashMap<CodeBlockId, Range<usize>>,
 
     look: Option<Look>,
     /// The text width, the fonts' generation and the zoom that all below was laid out for.
@@ -244,6 +281,15 @@ pub(crate) struct Page {
     /// Where the view was at the last frame.
     framed_at: Option<i64>,
     notice: Option<String>,
+    selecting: select::Selecting,
+    /// What selected text is painted over with.
+    tint: Option<Image>,
+    finding: find::Finding,
+    /// What the pointer is over: noted where the toolkit only asks (`hover`).
+    hover: RefCell<hover::Hover>,
+    /// The code block whose button was just used.
+    copied: Option<CodeBlockId>,
+    welcome: Option<welcome::Welcome>,
     counts: Counts,
     bench: Option<Bench>,
 }
@@ -266,7 +312,7 @@ fn parts(
     let gallery = Gallery::new(
         loaded.images,
         &loaded.paints,
-        Some(opened.path.clone()),
+        opened.path.clone(),
         opened.offline,
         !opened.bare,
         Arc::new(move |bytes: &[u8]| {
@@ -298,10 +344,14 @@ impl Page {
         let fonts = Arc::new(OnceLock::new());
         let anchors = std::mem::take(&mut loaded.anchors);
         let open = std::mem::take(&mut loaded.details);
+        let code_texts = std::mem::take(&mut loaded.code_texts);
         let (document, gallery, highlighting) = parts(loaded, &opened, &fonts);
         let leaves = document.paints.len();
         let mut page = Self {
             tables: pieces(&document.paints),
+            code_blocks: code_block_ranges(&document.paints),
+            code_texts,
+            tint: select::tint(opened.colors),
             opened,
             proxy,
             document: Arc::new(document),
@@ -331,6 +381,11 @@ impl Page {
             collecting: false,
             framed_at: None,
             notice: None,
+            selecting: select::Selecting::default(),
+            finding: find::Finding::default(),
+            hover: RefCell::default(),
+            copied: None,
+            welcome: None,
             counts: Counts {
                 leaves,
                 ..Counts::default()
@@ -352,16 +407,21 @@ impl Page {
     pub(crate) fn replace(&mut self, mut loaded: Loaded) -> Response<Message> {
         self.anchors = std::mem::take(&mut loaded.anchors);
         self.open = std::mem::take(&mut loaded.details);
+        self.code_texts = std::mem::take(&mut loaded.code_texts);
         let (document, mut gallery, mut highlighting) = parts(loaded, &self.opened, &self.fonts);
         gallery.adopt(&self.gallery);
         highlighting.adopt(&self.highlighting);
         (self.gallery, self.highlighting) = (gallery, highlighting);
         self.tables = pieces(&document.paints);
+        self.code_blocks = code_block_ranges(&document.paints);
         let last = document.paints.len().saturating_sub(1);
         self.document = Arc::new(document);
         self.made.clear();
         self.pressed = None;
         self.notice = None;
+        self.copied = None;
+        self.hover.take();
+        self.forget_selection();
         self.framed_at = None;
         self.laid_for = None;
         self.counts.reloads += 1;
@@ -371,12 +431,26 @@ impl Page {
         }
         // Not where the old file's leaves would put it.
         self.spot = Some((self.position() > 0).then_some((self.place.0, 0.0)));
+        self.find_again();
         Response::none().layout()
+    }
+
+    /// Shows another file, from its top.
+    pub(crate) fn show(&mut self, loaded: Loaded, path: PathBuf) -> Response<Message> {
+        self.opened.path = Some(path);
+        self.welcome = None;
+        self.history = History::default();
+        self.place = (0, i64::MIN);
+        let response = self.replace(loaded);
+        self.counts.reloads = 0;
+        response
     }
 
     /// Takes other colours: the desktop turned dark, or light.
     pub(crate) fn recolor(&mut self, colors: Colors) -> Response<Message> {
         self.opened.colors = colors;
+        self.tint = select::tint(colors);
+        self.welcome = None;
         self.near.clear();
         Response::none().layout()
     }
@@ -514,20 +588,29 @@ impl Page {
         if self.near.contains_key(&leaf) {
             return false;
         }
+        let tokens = paint.code.map(|code| {
+            let table = self.highlighting.table();
+            table.attrs(code, paint.text.len())
+        });
+        let mut tokens = tokens.unwrap_or_default();
+        tokens.extend(self.marks_in(leaf));
+        let table = self.marked_table(leaf);
         let gallery = &self.gallery;
         let now = Now {
             open: paint
                 .summary_of
                 .is_none_or(|id| self.open.get(id.index()).copied().unwrap_or(true)),
-            tokens: paint.code.map_or_else(Vec::new, |code| {
-                self.highlighting.table().attrs(code, paint.text.len())
-            }),
+            tokens,
             failed: &|image| matches!(gallery.state(image), Some(ImageState::Failed(_))),
         };
         let mut typeset = |rich: &_, room| text.lay_out(rich, room);
-        let laid = self
-            .document
-            .lay(paint, look, &now, &mut self.columns, &mut typeset);
+        let laid = self.document.lay(
+            table.as_ref().unwrap_or(paint),
+            look,
+            &now,
+            &mut self.columns,
+            &mut typeset,
+        );
         self.counts.laid_in_view += 1;
         self.counts.bytes_in_view += paint.text.len();
         let height = laid.height;
@@ -591,6 +674,7 @@ impl Page {
             }
             self.go_to_spot(spot);
         }
+        self.reveal_match(look, text);
         self.lay_sight(look, text);
         if self.length() > SURELY_LONGER * i64::from(self.view.h()) {
             self.lay_rest(look, text.typefaces());
@@ -614,6 +698,7 @@ impl Page {
                 self.stack();
             }
         }
+        self.reveal_match(look, text);
         self.lay_sight(look, text);
     }
 
@@ -858,7 +943,19 @@ impl Page {
         response.timer(BENCH, due.saturating_duration_since(Instant::now()))
     }
 
-    fn key(&mut self, key: Key, held: Modifiers) -> Response<Message> {
+    /// Does what a key does here. The window's other keys are left unused.
+    pub(crate) fn key(&mut self, key: Key, held: Modifiers) -> Response<Message> {
+        if held.ctrl && !held.shift && !held.alt && !held.logo {
+            if matches!(key, Key::Char('c' | 'C')) {
+                return match self.selected_text() {
+                    Some(text) => Response::none().message(Message::Copy(text)),
+                    None => Response::none(),
+                };
+            }
+            if matches!(key, Key::Char('a' | 'A')) {
+                return self.select_all();
+            }
+        }
         let Some(action) = known(key).and_then(|key| {
             let held = navigation::Modifiers {
                 control: held.ctrl,
@@ -887,7 +984,7 @@ impl Page {
             Action::Forward => self.travel(false),
             Action::Zoom(zoom) => self.zoom(zoom),
             Action::Reload => Response::none().message(Message::Reload),
-            // Stage 4.
+            // The window's.
             Action::Edit | Action::Find | Action::FindNext | Action::FindPrevious => {
                 Response::unused()
             }
@@ -897,15 +994,11 @@ impl Page {
     // Links and details.
 
     fn hit(&self, at: Point) -> Option<Hit> {
-        let y = i64::from(at.y) + self.position() - self.margin();
-        let leaf = self.tops.leaf_at(y);
-        let start = self.tops.start(leaf)?;
-        // Not in the margin above the document, nor past its end.
-        if !(start..self.tops.start(leaf + 1)?).contains(&y) {
-            return None;
+        if let Some(block) = self.button_at(at) {
+            return Some(Hit::Copy(block));
         }
+        let (leaf, local) = self.leaf_under(at)?;
         let paint = self.document.paints.get(leaf)?;
-        let local = Point::new(at.x - px(self.margin()), px(y - start));
         let link = self
             .near
             .get(&leaf)
@@ -918,6 +1011,7 @@ impl Page {
     pub(crate) fn click(&mut self, at: Point) -> Response<Message> {
         match self.hit(at) {
             None => Response::none(),
+            Some(Hit::Copy(block)) => self.copy_code(block),
             Some(Hit::Summary(details)) => self.toggle(details),
             Some(Hit::Link(target)) => self.follow(target),
         }
@@ -930,10 +1024,12 @@ impl Page {
                 None => Response::none(),
             },
             Target::Missing(name) => self.show_notice(no_anchor(&name)),
-            Target::Uri(uri) => self.not_yet(&uri),
+            Target::Uri(uri) => Response::none().message(Message::Outside(Outside::Uri(uri))),
             Target::Relative { path, fragment } => {
                 let is_repository = |folder: &Path| folder.join(".git").exists();
-                let document = &self.opened.path;
+                let Some(document) = self.opened.path.as_ref() else {
+                    return Response::none();
+                };
                 match links::resolve(document, &path, fragment.as_deref(), &is_repository) {
                     Opening::Viewer { path, fragment } if is_same_file(&path, document) => {
                         fragment.map_or_else(Response::none, |name| self.go_to_anchor(&name))
@@ -946,14 +1042,13 @@ impl Page {
                             zoom,
                         })
                     }
-                    Opening::System(path) => self.not_yet(&path.display().to_string()),
+                    Opening::System(path) => match outside::check(&path) {
+                        Ok(()) => Response::none().message(Message::Outside(Outside::File(path))),
+                        Err(why) => self.show_notice(why.to_string()),
+                    },
                 }
             }
         }
-    }
-
-    fn not_yet(&mut self, what: &str) -> Response<Message> {
-        self.show_notice(format!("this trial does not open {what}"))
     }
 
     /// The paint that a heading's or anchor's name leads to.
@@ -1043,16 +1138,7 @@ impl Page {
             return;
         };
         let (view, pad) = (self.view, px(look.metrics.px(0.6)));
-        let face = TextFace {
-            family: Family::Sans,
-            bold: false,
-            italic: false,
-            size: TextSize::parts(
-                u16::try_from(units::round_px(look.metrics.em_px * 0.85 * 64.0))
-                    .unwrap_or(u16::MAX),
-            ),
-        };
-        let text = RichText::new(notice.as_str(), face, look.colors.page);
+        let text = RichText::new(notice.as_str(), look.caption(), look.colors.page);
         let room = (view.w() - 8 * pad).max(1);
         let layout = painter.measure().lay_out(&text, Some(room));
         let (w, h) = (layout.size().w(), layout.size().h());
@@ -1077,16 +1163,8 @@ impl Page {
                 return;
             }
         }
-        let (x, y, w, h) = (room.x(), room.y(), room.w(), room.h());
         painter.fill(room, colors.faint(5));
-        for edge in [
-            Rect::new(x, y, w, 1),
-            Rect::new(x, y + h - 1, w, 1),
-            Rect::new(x, y, 1, h),
-            Rect::new(x + w - 1, y, 1, h),
-        ] {
-            painter.fill(edge, colors.faint(25));
-        }
+        hover::frame(room, colors.faint(25), painter);
         if let Some((point, caption)) = &placed.caption {
             let point = Point::new(point.x + at.x, point.y + at.y);
             painter.clipped(room, |painter| painter.layout(point, caption));
@@ -1159,6 +1237,9 @@ impl View<Message> for Page {
             colors: self.opened.colors,
             width: (i64::from(cx.size.w()) - 2 * metrics.px(MARGIN_EM)).max(1),
         };
+        if self.opened.path.is_none() {
+            self.lay_welcome(look, text);
+        }
         if self.look.is_none() {
             self.view = cx.size;
             self.start(look);
@@ -1201,14 +1282,34 @@ impl View<Message> for Page {
     }
 
     fn pointer(&self, at: Point) -> Pointer {
-        if self.hit(at).is_some() {
-            Pointer::Link
-        } else {
-            Pointer::Arrow
-        }
+        self.look_at(at)
     }
 
-    fn event(&mut self, _cx: &Context<'_>, event: ViewEvent) -> Response<Message> {
+    fn drag_over(
+        &mut self,
+        _cx: &Context<'_>,
+        over: Option<&DragOver>,
+    ) -> (Verdict, Response<Message>) {
+        let has_files = over.is_some_and(|over| over.formats.iter().any(|format| format == FILES));
+        let verdict = if has_files {
+            Verdict::Yes(DropAction::Copy)
+        } else {
+            Verdict::No
+        };
+        (verdict, Response::none())
+    }
+
+    fn dropped(&mut self, _cx: &Context<'_>, _over: &DragOver) -> Taking<Message> {
+        Taking::read(&[FILES], |got| {
+            let files = match got {
+                Got::Data { bytes, .. } => outside::dropped_files(&bytes),
+                Got::Formats(_) | Got::Nothing => Vec::new(),
+            };
+            Message::Open(files)
+        })
+    }
+
+    fn event(&mut self, cx: &Context<'_>, event: ViewEvent) -> Response<Message> {
         match event {
             ViewEvent::Wheel { amount, held } if held.ctrl => {
                 let notches = f64::from(amount) / 120.0;
@@ -1226,12 +1327,20 @@ impl View<Message> for Page {
             ViewEvent::Pressed {
                 at,
                 button: MouseButton::Left,
-                count: 1,
-                ..
+                held,
+                count,
             } => {
-                self.pressed = self.hit(at);
-                Response::none()
+                self.pressed = self.hit(at).filter(|_| count == 1 && !held.shift);
+                self.press_text(at, held, count)
             }
+            ViewEvent::Pressed {
+                at,
+                button: MouseButton::Right,
+                ..
+            } if self.opened.path.is_some() => {
+                Response::none().message(Message::Menu(self.choices(at)))
+            }
+            ViewEvent::Moved { at, .. } => self.drag_text(cx, at),
             // Only where it went down: a press moved away was thought better of.
             ViewEvent::Released {
                 at,
@@ -1239,25 +1348,32 @@ impl View<Message> for Page {
             } => {
                 let pressed = self.pressed.take();
                 if pressed.is_some() && pressed == self.hit(at) {
-                    self.click(at)
+                    self.cancel_drag();
+                    self.click(at).stop_timer(SCROLL)
                 } else {
-                    Response::none()
+                    self.release_text()
                 }
             }
             ViewEvent::Cancelled => {
                 self.pressed = None;
+                self.cancel_drag();
                 Response::none()
             }
             ViewEvent::Timer(BENCH) => self.bench_step(),
             ViewEvent::Timer(COLLECT) => self.collect(),
             ViewEvent::Timer(STILL) => self.load_images(),
+            ViewEvent::Timer(HOVER) => self.look_again(cx),
+            ViewEvent::Timer(SCROLL) => self.drag_on(cx),
+            ViewEvent::Timer(COPIED) => {
+                self.copied = None;
+                Response::none().redraw()
+            }
             ViewEvent::Timer(NOTICE) => {
                 self.notice = None;
                 Response::none().redraw()
             }
             ViewEvent::Pressed { .. }
             | ViewEvent::Released { .. }
-            | ViewEvent::Moved { .. }
             | ViewEvent::Focus(_)
             | ViewEvent::Timer(_)
             | _ => Response::none(),
@@ -1291,7 +1407,11 @@ impl View<Message> for Page {
             for placed in &laid.images {
                 self.paint_image(placed, at, look.colors, painter);
             }
+            self.paint_selection(leaf, laid, at, painter);
         }
+        self.paint_button(look, painter);
+        self.paint_welcome(painter);
+        self.paint_note(look, painter);
         self.paint_notice(look, painter);
     }
 }

@@ -14,13 +14,16 @@ use paranoid_ui::{Color, Painter, Point, Pointer, Rect, Response, RichText, Size
 
 use super::{COPIED, Hit, Look, Page};
 use crate::Message;
-use crate::typeset::px;
+use crate::typeset::{px, seen_from};
 
 /// The copy button's size and its distance from the block's edges, in em, as in the GTK version.
 const BUTTON_EM: f64 = 1.6;
 const INSET_EM: f64 = 0.3;
 /// How long the button shows a tick.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+/// How many characters of an address or a reason are shown.
+const MOST_NOTED: usize = 500;
 
 /// The menu's item for what is selected.
 pub(crate) const COPY_SELECTED: &str = "Copy";
@@ -44,10 +47,10 @@ impl Page {
             },
             image: self.image_at(at),
         });
-        if self.hover == hover {
+        if self.shown.hover == hover {
             return Response::none();
         }
-        self.hover = hover;
+        self.shown.hover = hover;
         Response::none().redraw()
     }
 
@@ -65,16 +68,16 @@ impl Page {
     /// The leaf at a point, and where in it that is.
     pub(super) fn leaf_under(&self, at: Point) -> Option<(usize, Point)> {
         let y = i64::from(at.y) + self.position() - self.margin();
-        let leaf = self.tops.leaf_at(y);
-        let start = self.tops.start(leaf)?;
+        let leaf = self.shown.tops.leaf_at(y);
+        let start = self.shown.tops.start(leaf)?;
         // Not in the margin above the document, nor past its end.
-        let is_in = (start..self.tops.start(leaf + 1)?).contains(&y);
+        let is_in = (start..self.shown.tops.start(leaf + 1)?).contains(&y);
         is_in.then(|| (leaf, Point::new(at.x - px(self.margin()), px(y - start))))
     }
 
     fn is_text(&self, at: Point) -> bool {
         self.leaf_under(at).is_some_and(|(leaf, at)| {
-            let laid = self.near.get(&leaf);
+            let laid = self.shown.near.get(&leaf);
             laid.is_some_and(|laid| {
                 laid.selectable().any(|(_, text)| {
                     Rect::of(text.layout.size())
@@ -87,14 +90,18 @@ impl Page {
 
     fn image_at(&self, at: Point) -> Option<ImageId> {
         let (leaf, at) = self.leaf_under(at)?;
-        let mut images = self.near.get(&leaf)?.images.iter();
+        let mut images = self.shown.near.get(&leaf)?.images.iter();
         images
             .find(|image| image.room.contains(at))
             .map(|image| image.id)
     }
 
     fn code_at(&self, at: Point) -> Option<CodeBlockId> {
-        self.document.paints.get(self.leaf_under(at)?.0)?.code_block
+        self.shown
+            .document
+            .paints
+            .get(self.leaf_under(at)?.0)?
+            .code_block
     }
 
     // The copy button.
@@ -109,13 +116,13 @@ impl Page {
     /// past. `None` if it would not be seen.
     fn button(&self, block: CodeBlockId) -> Option<Rect> {
         let look = self.look?;
-        let range = self.code_blocks.get(&block)?;
-        let first = self.document.paints.get(range.start)?;
-        let last = self.document.paints.get(range.end.checked_sub(1)?)?;
+        let range = self.shown.code_blocks.get(&block)?;
+        let first = self.shown.document.paints.get(range.start)?;
+        let last = self.shown.document.paints.get(range.end.checked_sub(1)?)?;
         let above = self.margin() - self.position();
         let em = |count| look.metrics.px(count);
-        let top = self.tops.start(range.start)? + em(first.gap_above_em) + above;
-        let bottom = self.tops.start(range.end)? - em(last.gap_below_em) + above;
+        let top = self.shown.tops.start(range.start)? + em(first.gap_above_em) + above;
+        let bottom = self.shown.tops.start(range.end)? - em(last.gap_below_em) + above;
         let (size, inset) = (em(BUTTON_EM), em(INSET_EM));
         let y = (top.max(0) + inset).min(bottom - inset - size);
         if y < top || y + size <= 0 || y >= i64::from(self.view.h()) {
@@ -128,6 +135,7 @@ impl Page {
     /// The middle of the first button there is, for the probe.
     pub(crate) fn first_button(&self) -> Option<Point> {
         let blocks = self
+            .shown
             .code_blocks
             .keys()
             .filter_map(|&block| self.button(block));
@@ -139,10 +147,10 @@ impl Page {
     }
 
     pub(super) fn copy_code(&mut self, block: CodeBlockId) -> Response<Message> {
-        let Some(text) = copying::block_text(&self.code_texts, block) else {
+        let Some(text) = copying::block_text(&self.shown.code_texts, block) else {
             return Response::none();
         };
-        self.copied = Some(block);
+        self.shown.copied = Some(block);
         Response::none()
             .redraw()
             .timer(COPIED, COPIED_FOR)
@@ -150,8 +158,8 @@ impl Page {
     }
 
     pub(super) fn paint_button(&self, look: Look, painter: &mut Painter<'_>) {
-        let hovered = self.hover.code;
-        let Some(block) = self.copied.or(hovered) else {
+        let hovered = self.shown.hover.code;
+        let Some(block) = self.shown.copied.or(hovered) else {
             return;
         };
         let Some(rect) = self.button(block) else {
@@ -163,7 +171,7 @@ impl Page {
         // The sign, in a square of half the button's side.
         let side = rect.w() / 2;
         let (x, y) = (rect.x() + rect.w() / 4, rect.y() + rect.h() / 4);
-        if self.copied == Some(block) {
+        if self.shown.copied == Some(block) {
             tick(
                 Rect::new(x, y, side, side),
                 colors.alert(AlertKind::Tip),
@@ -183,7 +191,7 @@ impl Page {
     // The line at the bottom.
 
     fn note(&self) -> Option<String> {
-        let hover = &self.hover;
+        let hover = &self.shown.hover;
         let document = self.opened.path.as_deref();
         let of_link = hover
             .link
@@ -194,13 +202,18 @@ impl Page {
 
     /// Why an image is not shown.
     fn image_note(&self, image: ImageId) -> Option<String> {
-        let info = self.gallery.table().info(image);
+        let info = self.shown.gallery.table().info(image);
         let alt = info
             .map(|info| info.alt.as_str())
             .filter(|alt| !alt.is_empty());
         let alt = alt.unwrap_or("image");
-        let why = match self.gallery.state(image)? {
-            ImageState::Ready(_) => return None,
+        let why = match self.shown.gallery.state(image)? {
+            ImageState::Ready(_) => {
+                if !self.shown.made.get(&image)?.failed {
+                    return None;
+                }
+                "too large to show at this size".to_owned()
+            }
             ImageState::Waiting | ImageState::Wanted | ImageState::Loading { .. } => {
                 "loading".to_owned()
             }
@@ -213,9 +226,11 @@ impl Page {
 
     pub(super) fn paint_note(&self, look: Look, painter: &mut Painter<'_>) {
         // A notice is there already.
-        let Some(note) = self.note().filter(|_| self.notice.is_none()) else {
+        let Some(note) = self.note().filter(|_| self.shown.notice.is_none()) else {
             return;
         };
+        // An address may be a megabyte, and only so much of it can be seen.
+        let note: String = note.chars().take(MOST_NOTED).collect();
         let text = RichText::new(note.replace('\n', " "), look.caption(), look.colors.ink);
         let layout = painter.measure().lay_out(&text, None);
         let pad = px(look.metrics.px(0.4));
@@ -242,10 +257,10 @@ impl Page {
         });
         let there = self.leaf_under(at).map(|(leaf, local)| {
             let image = self.image_at(at);
-            let info = image.and_then(|image| self.gallery.table().info(image));
+            let info = image.and_then(|image| self.shown.gallery.table().info(image));
             let source = info.and_then(|info| info.source.as_ref());
             let link = match self.hit(at) {
-                Some(Hit::Link(target)) => link_address(&target, document, &self.anchors),
+                Some(Hit::Link(target)) => link_address(&target, document, &self.shown.anchors),
                 Some(Hit::Copy(_) | Hit::Summary(_)) | None => None,
             };
             let under = Under {
@@ -253,7 +268,12 @@ impl Page {
                 link,
                 image: source.map(|source| image_address(source, document)),
             };
-            copying::choices(&self.document.paints, leaf, &under, &self.code_texts)
+            copying::choices(
+                &self.shown.document.paints,
+                leaf,
+                &under,
+                &self.shown.code_texts,
+            )
         });
         selected
             .into_iter()
@@ -263,11 +283,11 @@ impl Page {
 
     /// Where a point falls in a leaf's text.
     fn point_in(&self, leaf: usize, at: Point) -> TextPoint {
-        let Some(laid) = self.near.get(&leaf) else {
+        let Some(laid) = self.shown.near.get(&leaf) else {
             return TextPoint::default();
         };
         let byte = laid.selectable().find_map(|(cell, text)| {
-            let local = Point::new(at.x - text.at.x, at.y - text.at.y);
+            let local = seen_from(at, text.at);
             Some((cell, text.layout.index_at(local)?))
         });
         // Beside a cell's text, the row is still the nearest one.

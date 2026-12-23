@@ -1020,21 +1020,24 @@ fn whole(text: &str, kind: AttrKind) -> TextAttr {
 /// Cuts a paint that is too much to lay out at once into pieces that each lay out quickly:
 /// text at `cuts`, a table between rows (see `table_cuts`). The pieces stack into the original
 /// box: gaps, padding, markers and bar ends stay with the first or last piece.
-fn split(paint: LeafPaint) -> Vec<LeafPaint> {
-    if let Some(table) = paint.table.as_ref() {
-        let ranges = table_cuts(table);
+fn split(mut paint: LeafPaint) -> Vec<LeafPaint> {
+    if let Some(mut table) = paint.table.take() {
+        let ranges = table_cuts(&table);
         if ranges.len() <= 1 {
+            paint.table = Some(table);
             return vec![paint];
         }
+        // The ranges follow each other, so the rows are handed on and not copied.
+        let mut rows = std::mem::take(&mut table.rows).into_iter();
         let count = ranges.len();
         return ranges
             .into_iter()
             .enumerate()
-            .map(|(index, rows)| {
+            .map(|(index, range)| {
                 let mut piece = piece(&paint, index == 0, index + 1 == count);
-                piece.table = paint.table.as_ref().map(|table| TablePaint {
+                piece.table = Some(TablePaint {
                     columns: Arc::clone(&table.columns),
-                    rows: table.rows.get(rows).unwrap_or_default().to_vec(),
+                    rows: rows.by_ref().take(range.len()).collect(),
                     last: table.last && index + 1 == count,
                 });
                 piece.images = images_in(&piece);

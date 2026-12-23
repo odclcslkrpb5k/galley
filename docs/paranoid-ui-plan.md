@@ -7,7 +7,9 @@ first start ever 23. **Stage 1 is done** (2026-12-23, at the user's word): `crat
 **Stage 2 is built and measured** (2026-12-23, at the user's word): `crates/next`, results in §4 and
 docs/perf-baseline.md. **Stage 3 is built** (2026-12-23, at the user's word): `galley-next` is a viewer to read
 with. **Stage 4 is built** (2026-12-23, at the user's word): it copies, selects, finds, and opens other programs.
-What came out differently is under each stage. **Stage 5 waits for the user.**
+What came out differently is under each stage. **Stage 5's reviews, fixes and measurements are done** (2026-12-23, at
+the user's word); the reading is the user's. **Stage 6 waits for the user's word**, and for the questions under
+"Before stage 6".
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
 Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
@@ -64,13 +66,15 @@ Lost or different:
   separate process; after the move they would be decoded inside Galley. The toolkit's codecs have no
   `unsafe` and bound their work, which makes the step smaller, but it is a loss.
 - WebP and BMP images show their placeholder and alt text.
+- A file that some program might run opens its folder; no application can be chosen for it.
 - Square corners in the menu, find bar and notices; the scrollbar is the classic one with arrows,
   instead of our thin line.
 - The find bar is a row above the page and no longer floats over it.
 - No kinetic scrolling: a touchpad flick stops with the fingers.
 - The file dialog is the toolkit's.
-- Light or dark comes from `--theme`, or else the theme, and no longer from the desktop's setting,
-  unless the toolkit learns it (§5).
+- **Screen readers see nothing.** GTK tells them the window's parts, though not the page's text (Galley draws that
+  itself); the toolkit has no accessibility at all. Found missing from this list by the review of stage 5.
+- Light or dark comes from `--theme`, or else from the theme's name or GTK's settings file, not from the portal.
 - On Wayland it would run through XWayland, as any X11 program.
 
 Unchanged: what Markdown means (`galley-core` is not touched), code colours, copying, links, reload,
@@ -144,6 +148,21 @@ As built (2026-12-23):
 §10), all of §4 again. The user reads with `galley-next` for as long as they like; the GTK version stays
 the default. Whatever they miss is fixed here.
 
+As built (2026-12-23). Three reviews (correctness, performance, coherence) by separate agents gave some 50 findings.
+What was fixed, and how, is in docs/claude-notes.md; what changed for the reader:
+
+- The window of a large file is there before the file is read, and empty until then.
+- Reading a saved file again keeps the details open that are being read, and forgets the way back, as Galley does.
+- When a picture is to be shown at another size, the old one stays on show until the new one is made.
+- A folder that was replaced (a checkout, a build) is watched again; Galley's own watching was not looked at.
+- Shift+click selects from the last click; Ctrl+F on an open find bar stays at the match it is at.
+- The window has Galley's icon. Options for what only GTK has are refused, with exit status 2.
+
+Not done: rules and notices that both programs word for themselves stay double, because one of the two goes at stage
+6 or soon after. A picture too large to be made in its size is a box, whose note says so.
+
+**Before stage 6,** for the user: question 3 below; no accessibility (§2); and images decoded in our own process (§7).
+
 **Stage 6. The switch,** on the user's word alone: `galley-next` becomes `galley`, and what happens to
 the GTK version follows from question 3 in §6. The last GTK release stays downloadable, so going back is
 one command.
@@ -161,7 +180,7 @@ under Xvfb, and not across days: our own figures for one file have ranged from 1
 | A wheel step until it is on the screen | readme-200kb, maximised | no slower |
 | Laying out all of a document | the 1 MB fixtures, awesome-rust, huge-line, huge-cells | no slower; decides whether estimates go |
 | Private memory, at rest and after scrolling to the end | one line, awesome-rust, the 1 MB fixtures | no more than GTK's |
-| Selecting (stage 4): dragging, and scrolling by itself at the edge | list-1mb, table-1mb | no layout made; no dropped frame at 60 Hz |
+| Selecting (stage 4): dragging, and scrolling by itself at the edge | list-1mb, table-1mb | no layout made while dragging; no dropped frame at 60 Hz |
 
 **Result of the trial, 2026-12-23.** First frame: met (122 ms sooner on the ripgrep README, no document later;
 table-1mb gains nothing, held up by our own reading of the file). Whole layout: met, 5 to 38 times sooner, so
@@ -227,7 +246,9 @@ folder changed by another machine reports nothing (inotify). The theme comes as 
 is ours to look for. Without shared memory the server never says that it has read a frame. Shaping is
 large, and undecided. For 7, commits that need work from us get a line "Breaks:".
 
-**As of stage 3** (2026-12-23): 2, 3 and 5 are not begun; the toolkit's session will ask the user. 4 is ours now.
+**As of stage 5** (2026-12-23): 1, 2, 3 and 5 are there (paranoid-ui 72176d7), and 1 and 2 are used. For 3 we draw a line at
+the bottom left ourselves; for 5 we still watch the desktop's settings ourselves, since GTK's settings file counts
+too. 4 is ours now.
 
 **Not needed after all:** time between frames, if layouts are made on threads; colours with opacity
 (we mix them); rounded corners. Opening links and files we do ourselves with `xdg-open` and a launch token,

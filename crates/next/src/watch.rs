@@ -20,6 +20,10 @@ use rustix::io::Errno;
 /// Room for a few hundred events at once.
 const BUFFER: usize = 16 * 1024;
 
+/// How often to look whether a folder that went away is back, and how many times: ten minutes.
+const RETRY_EVERY: Duration = Duration::from_secs(1);
+const RETRIES: u32 = 600;
+
 /// What became of a file that was read again.
 pub(crate) type Reread = Result<Loaded, LoadError>;
 
@@ -31,23 +35,46 @@ pub(crate) fn watch(path: &Path, tell: impl Fn() -> bool + Send + 'static) -> Re
     let target = std::fs::canonicalize(path).unwrap_or_else(|_missing| path.to_path_buf());
     let folder = target.parent().unwrap_or_else(|| Path::new("/"));
     let name = target.file_name().ok_or(Errno::ISDIR)?.to_owned();
-    let events = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
-    let kinds = WatchFlags::CLOSE_WRITE
-        | WatchFlags::MODIFY
-        | WatchFlags::CREATE
-        | WatchFlags::DELETE
-        | WatchFlags::MOVED_TO
-        | WatchFlags::MOVED_FROM;
-    inotify::add_watch(&events, folder, kinds)?;
+    let folder = folder.to_owned();
+    let mut events = begin(&folder)?;
     drop(thread::spawn(move || {
-        // An error ends the watching: nothing about the folder can be known any more.
-        while let Ok(()) = wait(&events, &name) {
+        loop {
+            while let Ok(()) = wait(&events, &name) {
+                if !tell() {
+                    return;
+                }
+            }
+            // The folder is gone, which is told, and may come back: a checkout or a build made it anew.
+            if !tell() {
+                return;
+            }
+            let Some(again) = (0..RETRIES).find_map(|_| {
+                thread::sleep(RETRY_EVERY);
+                begin(&folder).ok()
+            }) else {
+                return;
+            };
+            events = again;
             if !tell() {
                 return;
             }
         }
     }));
     Ok(())
+}
+
+/// Has the kernel tell of what happens in a folder.
+fn begin(folder: &Path) -> Result<OwnedFd, Errno> {
+    let events = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+    let kinds = WatchFlags::CLOSE_WRITE
+        | WatchFlags::MODIFY
+        | WatchFlags::CREATE
+        | WatchFlags::DELETE
+        | WatchFlags::MOVED_TO
+        | WatchFlags::MOVE_SELF
+        | WatchFlags::MOVED_FROM;
+    inotify::add_watch(&events, folder, kinds | WatchFlags::ONLYDIR)?;
+    Ok(events)
 }
 
 /// Reads a file that was saved. An empty one is read once more after a while: a writer that empties a
@@ -93,8 +120,11 @@ fn changes(events: &OwnedFd, name: &OsStr) -> Result<Option<Change>, Errno> {
     loop {
         match reader.next() {
             Ok(event) => {
-                // The folder itself is gone, and with it the watch.
-                if event.events().contains(ReadFlags::IGNORED) {
+                // The folder itself is gone, and with it the watch; or it has another name now.
+                if event
+                    .events()
+                    .intersects(ReadFlags::IGNORED | ReadFlags::MOVE_SELF)
+                {
                     return Err(Errno::NOENT);
                 }
                 let is_ours = event
@@ -144,6 +174,11 @@ mod tests {
         receiver
     }
 
+    /// Whether this is what is read in the end; a folder may be looked at while it is being made.
+    fn comes(read: &Receiver<Option<usize>>, wanted: Option<usize>) -> bool {
+        (0..4).any(|_| read.recv_timeout(LONG) == Ok(wanted))
+    }
+
     #[test]
     fn a_file_is_read_again_however_it_is_saved() {
         let folder = folder("saved");
@@ -165,6 +200,31 @@ mod tests {
         assert_eq!(read.recv_timeout(LONG), Ok(None));
         std::fs::write(&file, "back\n").expect("written");
         assert_eq!(read.recv_timeout(LONG), Ok(Some(1)));
+        std::fs::remove_dir_all(&folder).expect("clean up");
+    }
+
+    #[test]
+    fn a_folder_made_anew_is_watched_again() {
+        let folder = folder("anew");
+        let (docs, old) = (folder.join("docs"), folder.join("old"));
+        std::fs::create_dir_all(&docs).expect("a folder");
+        let file = docs.join("a.md");
+        std::fs::write(&file, "one\n").expect("written");
+        let read = watched(&file);
+        // Out of the way under another name, and there again with other contents.
+        std::fs::rename(&docs, &old).expect("moved");
+        std::fs::create_dir_all(&docs).expect("a folder");
+        std::fs::write(&file, "one\n\ntwo\n").expect("written");
+        assert!(comes(&read, Some(2)));
+        // And watched as before.
+        std::fs::write(&file, "1\n\n2\n\n3\n").expect("written");
+        assert!(comes(&read, Some(3)));
+        // Removed, which is told, and there again.
+        std::fs::remove_dir_all(&docs).expect("removed");
+        assert!(comes(&read, None));
+        std::fs::create_dir_all(&docs).expect("a folder");
+        std::fs::write(&file, "back\n").expect("written");
+        assert!(comes(&read, Some(1)));
         std::fs::remove_dir_all(&folder).expect("clean up");
     }
 

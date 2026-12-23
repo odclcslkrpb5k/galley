@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""galley and galley-next against each other, in random turns, on the desktop that this runs on
+(docs/paranoid-ui-plan.md, section 4). What each part measures:
+
+    start    from spawn to the first text in the window, seen by another X11 client
+    layout   until the whole document is laid out
+    wheel    from a wheel step to its damage, in a maximised window
+    memory   private memory at rest
+    scroll   the programs' own scroll report, and their memory at the end
+    pace     the frames of that scrolling as another client sees them
+
+    scripts/side-by-side PART...
+
+Windows come and go on the desktop meanwhile; leave the pointer alone. Everything takes ten minutes.
+Needs release builds of both, scripts/gen-fixtures, and the observer:
+    scripts/in-docker cargo build --release --manifest-path tools/observer/Cargo.toml --target-dir target/observer
+"""
+import os, random, re, statistics, subprocess, sys, time
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))) + "/"
+OBS = ROOT + "target/observer/release/"
+FIX = ROOT + "target/fixtures/"
+RIPGREP = ROOT + "crates/core/tests/data/corpus/BurntSushi__ripgrep/input.md"
+AWESOME = ROOT + "crates/core/tests/data/corpus/rust-unofficial__awesome-rust/input.md"
+ENV = {**os.environ, "XDG_CACHE_HOME": ROOT + "target/side-by-side"}
+PROGRAMS = ("galley", "galley-next")
+random.seed()
+
+def command(program, file, *more):
+    return [ROOT + "target/docker/release/" + program, "--offline", "--theme=light", *more, file]
+
+def fixture(name):
+    return {"ripgrep": RIPGREP, "awesome-rust": AWESOME}.get(name, FIX + name + ".md")
+
+def output(args, limit):
+    done = subprocess.run(args, env=ENV, capture_output=True, text=True, timeout=limit)
+    if done.returncode not in (0, 4):
+        sys.exit(f"{args}: {done.returncode} {done.stdout}{done.stderr}")
+    return done.stdout
+
+def number(text, name):
+    return int(re.search(rf"\b{name}=(\d+)", text)[1])
+
+def turns(docs, rounds, measure, pause):
+    got = {(d, p): [] for d in docs for p in PROGRAMS}
+    for _ in range(rounds):
+        for key in random.sample(list(got), len(got)):
+            got[key].append(measure(key[1], fixture(key[0])))
+            time.sleep(pause)
+    return got
+
+def compare(title, got, docs):
+    """Milliseconds: medians, and how much sooner galley-next is, with a bootstrap interval."""
+    print(f"\n{title}")
+    for d in docs:
+        a, b = got[d, "galley"], got[d, "galley-next"]
+        median = statistics.median
+        gaps = sorted(median(random.choices(a, k=len(a))) - median(random.choices(b, k=len(b))) for _ in range(4000))
+        print(f"  {d:14} galley {median(a):7.1f}  next {median(b):7.1f}  sooner {median(a) - median(b):6.1f}"
+              f"  (95% {gaps[100]:.1f} to {gaps[3900]:.1f}, n={len(a)})", flush=True)
+
+def start():
+    docs = ["one-line", "ripgrep", "list-1mb", "table-1mb", "code-1mb"]
+    run = lambda p, f: number(output([OBS + "observer", p, *command(p, f)], 20), "text") / 1000
+    turns(docs, 1, run, 0.3)
+    compare("spawn to first text, ms", turns(docs, 20, run, 0.4), docs)
+
+def wheel():
+    run = lambda p, f: [int(n) / 1000 for n in output([OBS + "wheel", *command(p, f)], 30).split("steps=")[1].split(",")[1:]]
+    got = turns(["readme-200kb"], 5, run, 0.4)
+    compare("wheel step to damage, maximised, ms", {k: sum(v, []) for k, v in got.items()}, ["readme-200kb"])
+    for k, v in got.items():
+        print("   ", k[1], "p90", round(sorted(sum(v, []))[int(len(sum(v, [])) * .9)], 1))
+
+def layout():
+    docs = ["list-1mb", "table-1mb", "code-1mb", "awesome-rust", "huge-line", "huge-cells"]
+    def run(p, f):
+        name = "heights_measured_us" if p == "galley" else "since_main_us"
+        return number(output(command(p, f, "--check-heights"), 60), name) / 1000
+    compare("start to whole document laid out, ms", turns(docs, 7, run, 0.3), docs)
+
+def private(pid):
+    with open(f"/proc/{pid}/smaps_rollup") as f:
+        return sum(int(n) for n in re.findall(r"Private_(?:Clean|Dirty):\s+(\d+)", f.read())) / 1024
+
+def memory():
+    docs = ["one-line", "awesome-rust", "list-1mb", "table-1mb", "code-1mb"]
+    def run(p, f):
+        child = subprocess.Popen(command(p, f), env=ENV)
+        time.sleep(4)
+        size = private(child.pid)
+        child.terminate()
+        child.wait()
+        return size
+    got = turns(docs, 1, run, 0.2)
+    print("\nprivate memory at rest, MB")
+    for d in docs:
+        print(f"  {d:14} galley {got[d, 'galley'][0]:6.1f}  next {got[d, 'galley-next'][0]:6.1f}", flush=True)
+
+def scroll():
+    docs = ["ripgrep", "images", "readme-200kb", "list-1mb", "table-1mb", "code-1mb"]
+    def run(p, f):
+        child = subprocess.Popen(command(p, f, "--bench-scroll"), env=ENV, stdout=subprocess.PIPE, text=True)
+        size = 0
+        while child.poll() is None:
+            try:
+                size = private(child.pid) or size
+            except (OSError, ProcessLookupError):
+                pass
+            time.sleep(0.5)
+        return child.stdout.read().strip(), size
+    print("\nscrolling to the end")
+    for turn in range(1):
+        got = turns(docs, 1, run, 0.5)
+        for d in docs:
+            for p in PROGRAMS:
+                text, size = got[d, p][0]
+                keep = ("scroll_frames", "dropped", "median_interval_us", "p99_interval_us", "p50_busy_us", "p99_busy_us", "max_busy_us")
+                print(f"  {turn} {d:14} {p:12}", " ".join(f"{k}={number(text, k)}" for k in keep), f"private_mb={size:.1f}", flush=True)
+
+def pace():
+    docs = ["readme-200kb"]
+    run = lambda p, f: output([OBS + "pace", *command(p, f, "--bench-scroll")], 95).strip()
+    got = turns(docs, 1, run, 0.5)
+    print("\nframes as seen from outside, us")
+    for (d, p), lines in got.items():
+        print(f"  {d:14} {p:12}", lines[0].splitlines()[-1], flush=True)
+
+PARTS = {part.__name__: part for part in (start, layout, wheel, memory, scroll, pace)}
+if not sys.argv[1:] or not set(sys.argv[1:]) <= set(PARTS):
+    sys.exit(__doc__)
+for name in sys.argv[1:]:
+    print(f"\n# {name}: load {os.getloadavg()[0]:.1f}", flush=True)
+    PARTS[name]()
+print(f"\n# end: load {os.getloadavg()[0]:.1f}")

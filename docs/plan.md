@@ -77,6 +77,8 @@ scripts/gate-steps      the gate's container steps; check-boundaries, check-test
 crates/core/            galley-core: library; no GTK, no I/O
 crates/view/            galley-view: library; what is shown, up to the toolkit; no GTK
 crates/app/             galley: binary; GTK: text layout, height worker, textures, window, probe
+crates/next/            galley-next: the trial on paranoid-ui (docs/paranoid-ui-plan.md); not released
+tools/observer/         X11 clients that time both from outside, for scripts/side-by-side; not in the workspace
 crates/lint-canary/     one line per configured lint; the gate checks each one fires (§7)
 crates/core/tests/data/ spec.txt + extensions.txt (from M1) (cmark-gfm, CC-BY-SA 4.0, with LICENSE and
                         attribution), README corpus + GitHub-rendered HTML (§9),
@@ -379,7 +381,7 @@ added later without changing the model.
   a step at a time (100 lines or 15 ms), so no request waits behind a whole long block. It is
   not nearest-the-viewport first: deep in one long block, its start must be read anyway. A
   block stops being highlighted (plain from there) at a line over 4 KiB, at a line the grammar
-  fails on, or once reading it has taken over 500 ms + 10 ms per KiB of the thread's own processor time (a backtracking grammar;
+  fails on, or once reading it has taken over 1 s + 10 ms per KiB of the thread's own processor time (a backtracking grammar;
   ordinary code is about 3 ms a KiB).
 - **Arrivals** are collected every 30 ms while anything is in flight. Paints showing them that
   are drawn and within prefetch's reach are marked stale in the cache and drawn again by

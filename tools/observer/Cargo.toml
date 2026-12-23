@@ -1,0 +1,7 @@
+[package]
+name = "observer"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[dependencies]
+x11rb = { version = "0.13", features = ["damage", "xtest"] }

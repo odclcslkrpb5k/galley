@@ -43,9 +43,10 @@ const STEP_TIME: Duration = Duration::from_millis(15);
 /// read, stops there: some grammars backtrack for hundreds of milliseconds on lines of ordinary
 /// length (Perl alternations, M5 review), and every other block would wait behind them. Not a
 /// limit per line, and of the thread's own processor time (`WorkClock`): on a busy machine the
-/// time it waits for a processor is not the grammar's. A language's first lines include compiling its patterns (20-40 ms). Ordinary
-/// code reads at about 3 ms a KiB (code-1mb).
-const SLOW_BASE: Duration = Duration::from_millis(500);
+/// time it waits for a processor is not the grammar's. But the work itself takes over twice as long
+/// when all processors are busy, and a language's first lines include compiling its patterns: 20 to
+/// 40 ms for most, 200 for JSX. Ordinary code reads at about 3 ms a KiB (code-1mb).
+const SLOW_BASE: Duration = Duration::from_secs(1);
 const SLOW_PER_KIB: Duration = Duration::from_millis(10);
 /// A block is highlighted no further than a line longer than this (minified code): nobody
 /// reads such a line, and a grammar's patterns can take very long over it.
@@ -1154,10 +1155,10 @@ mod tests {
     #[test]
     fn a_block_too_slow_to_read_stops_there() {
         let rust = source("rust", "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n");
-        // Lines of 250 ms: 500 ms after two is not over the limit, 750 after three is. The
+        // Lines of 500 ms: 1 s after two is not over the limit, 1.5 s after three is. The
         // third line is kept; the fourth is not read.
         let (tokens, stopped) =
-            read_with(&rust, &ticking(Duration::from_millis(250))).expect("a grammar");
+            read_with(&rust, &ticking(Duration::from_millis(500))).expect("a grammar");
         assert_eq!(stopped, Some(Plain::TooSlow));
         assert!(tokens.iter().all(|token| token.end <= 33));
         assert_eq!(tokens.last().map(|token| token.start >= 22), Some(true));

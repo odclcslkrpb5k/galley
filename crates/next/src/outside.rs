@@ -8,7 +8,7 @@
 //! the user choose the application; here the file's folder opens.
 
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStringExt as _;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -41,6 +41,8 @@ pub(crate) enum OutsideError {
     Read(PathBuf, std::io::ErrorKind),
     #[error("not opening {0}: it is a program or launcher")]
     Program(PathBuf),
+    #[error("not opening {0:?}: its name has control characters")]
+    Name(PathBuf),
     #[error("no application to edit text with (set one for plain text files)")]
     NoEditor,
     #[error("{0} is needed to open that ({1})")]
@@ -49,8 +51,12 @@ pub(crate) enum OutsideError {
     Failed(&'static str, String),
 }
 
-/// Whether a file may be opened at all.
+/// Whether a file may be opened at all. A name with a line end could pass for a line of what `gio`
+/// prints about it.
 pub(crate) fn check(path: &Path) -> Result<(), OutsideError> {
+    if path.as_os_str().as_bytes().iter().any(u8::is_ascii_control) {
+        return Err(OutsideError::Name(path.to_path_buf()));
+    }
     let metadata = std::fs::metadata(path)
         .map_err(|why| OutsideError::Read(path.to_path_buf(), why.kind()))?;
     if links::safe_to_open(path, &metadata) {
@@ -127,9 +133,10 @@ fn ask(name: &'static str, args: &[&OsStr]) -> Result<String, OutsideError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// The type in what `gio info` printed. None is one that no application gets by itself.
+/// The type in what `gio info` printed: the last line, after those that name the file. None is one that no application gets by itself.
 fn content_type(info: &str) -> &str {
     info.lines()
+        .rev()
         .find_map(|line| line.trim().strip_prefix("standard::content-type:"))
         .map_or("", str::trim)
 }
@@ -196,6 +203,10 @@ mod tests {
         let info = "uri: file:///x\nattributes:\n  standard::content-type: image/png\n";
         assert_eq!(content_type(info), "image/png");
         assert_eq!(links::launch(content_type("")), Launch::Ask);
+        // A file's name cannot say what its type is.
+        let info = "local path: /a\nstandard::content-type: image/png\nb.exe\nattributes:\n  \
+                    standard::content-type: application/x-dosexec\n";
+        assert_eq!(content_type(info), "application/x-dosexec");
     }
 
     #[test]
@@ -220,5 +231,9 @@ mod tests {
             Err(OutsideError::Read(..))
         ));
         assert!(check(Path::new("/etc")).is_ok());
+        assert!(matches!(
+            check(Path::new("/etc/a\nb")),
+            Err(OutsideError::Name(_))
+        ));
     }
 }

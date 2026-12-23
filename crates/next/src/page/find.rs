@@ -36,15 +36,17 @@ impl Page {
 
     /// Opens the search from the top of the view on, with the query it had.
     pub(crate) fn open_find(&mut self) -> Response<Message> {
-        if !self.finding.is_open {
-            self.finding.is_open = true;
-            self.finding.origin = self.top_leaf();
+        if self.finding.is_open {
+            return Response::none();
         }
+        self.finding.is_open = true;
+        self.finding.origin = self.top_leaf();
         self.search(true)
     }
 
     pub(crate) fn close_find(&mut self) -> Response<Message> {
         self.finding.is_open = false;
+        self.finding.index = None;
         self.search(false)
     }
 
@@ -66,11 +68,11 @@ impl Page {
         self.show_matches(true)
     }
 
-    /// What the bar says: "3 of 17".
+    /// What the bar says: "3 of 17". Nothing while it is closed.
     pub(crate) fn found(&self) -> String {
         let finding = &self.finding;
         match (finding.current, finding.found.len()) {
-            _ if finding.query.is_empty() => String::new(),
+            _ if finding.query.is_empty() || !finding.is_open => String::new(),
             (Some(current), all) => format!("{} of {all}", current + 1),
             (None, _) => "No matches".to_owned(),
         }
@@ -79,7 +81,7 @@ impl Page {
     /// Looks through a new document, from the top of the view, which stays where it is.
     pub(super) fn find_again(&mut self) {
         self.finding.index = None;
-        self.finding.origin = self.place.0;
+        self.finding.origin = self.shown.place.0;
         // No layout is asked for: the document's first is still to come.
         drop(self.search(false));
     }
@@ -89,7 +91,7 @@ impl Page {
         finding.found = if finding.is_open && !finding.query.is_empty() {
             let index = finding
                 .index
-                .get_or_insert_with(|| Index::new(&self.document.paints));
+                .get_or_insert_with(|| Index::new(&self.shown.document.paints));
             index.search(&finding.query)
         } else {
             Vec::new()
@@ -101,7 +103,7 @@ impl Page {
     fn show_matches(&mut self, scroll: bool) -> Response<Message> {
         let marks = finding::marks(&self.finding.found, self.finding.current);
         for leaf in finding::changed(&self.finding.marks, &marks) {
-            self.near.remove(&leaf);
+            self.shown.near.remove(&leaf);
         }
         self.finding.marks = marks;
         if scroll && let Some(leaf) = self.current_match().map(|found| found.paint) {
@@ -126,10 +128,15 @@ impl Page {
         if self.lay_leaf(leaf, look, text) {
             self.stack();
         }
-        let Some((down, high)) = self.near.get(&leaf).and_then(|laid| self.match_in(laid)) else {
+        let Some((down, high)) = self
+            .shown
+            .near
+            .get(&leaf)
+            .and_then(|laid| self.match_in(laid))
+        else {
             return;
         };
-        let Some(start) = self.tops.start(leaf) else {
+        let Some(start) = self.shown.tops.start(leaf) else {
             return;
         };
         let y = start + self.margin() + down;
@@ -167,7 +174,7 @@ impl Page {
     /// The table piece `leaf` with the marks in its cells, if there are any.
     pub(super) fn marked_table(&self, leaf: usize) -> Option<galley_view::paint::LeafPaint> {
         let marks = self.finding.marks.get(&leaf)?;
-        let paint = self.document.paints.get(leaf)?;
+        let paint = self.shown.document.paints.get(leaf)?;
         paint.table.as_ref()?;
         Some(finding::marked(paint, marks))
     }

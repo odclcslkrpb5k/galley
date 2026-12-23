@@ -2,8 +2,9 @@
 //! drawn at. The toolkit draws a picture pixel for pixel, so one shown at another size than its
 //! own is made in that size, on a thread.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use galley_core::units::ImageId;
@@ -163,36 +164,53 @@ pub(crate) struct Made {
     pub(crate) image: Option<Arc<Image>>,
 }
 
-/// The thread that makes them, started when first asked.
+/// What is wished of the thread: a picture each, in the size wanted last.
+type Wishes = Arc<Mutex<BTreeMap<ImageId, (Picture, Size)>>>;
+
+/// The thread that makes them, started when first asked. While it is at one, a newer wish for another
+/// takes the place of the older: of the sizes a window passes through, only the last is made.
 #[derive(Debug, Default)]
 pub(crate) struct Maker {
-    requests: Option<Sender<(ImageId, Picture, Size)>>,
+    wishes: Wishes,
+    /// Wakes the thread.
+    bell: Option<Sender<()>>,
 }
 
 impl Maker {
+    /// Asks for a picture in a size. False if the thread is gone.
     pub(crate) fn ask(
         &mut self,
         proxy: &Proxy<Message>,
         id: ImageId,
         picture: Picture,
         size: Size,
-    ) {
-        let requests = self.requests.get_or_insert_with(|| {
-            let (sender, requests) = mpsc::channel::<(ImageId, Picture, Size)>();
-            let proxy = proxy.clone();
+    ) -> bool {
+        lock(&self.wishes).insert(id, (picture, size));
+        let bell = self.bell.get_or_insert_with(|| {
+            let (bell, rung) = mpsc::channel();
+            let (proxy, wishes) = (proxy.clone(), Arc::clone(&self.wishes));
             drop(thread::spawn(move || {
-                for (id, picture, size) in requests {
+                // Rung once a wish, so none is left when it is waited for.
+                for () in rung {
+                    let Some((id, (picture, size))) = lock(&wishes).pop_first() else {
+                        continue;
+                    };
                     let image = picture.made(size).map(Arc::new);
                     if proxy.send(Message::Made(Made { id, size, image })).is_err() {
                         return;
                     }
                 }
             }));
-            sender
+            bell
         });
-        // A thread that is gone leaves the box and its text on show.
-        drop(requests.send((id, picture, size)));
+        bell.send(()).is_ok()
     }
+}
+
+fn lock(
+    wishes: &Mutex<BTreeMap<ImageId, (Picture, Size)>>,
+) -> MutexGuard<'_, BTreeMap<ImageId, (Picture, Size)>> {
+    wishes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

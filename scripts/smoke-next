@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Smoke run of the trial on paranoid-ui (crates/next), as scripts/smoke is galley's: every fixture
 # reaches a first frame within the same budgets and is laid out whole by its threads with the heights
-# the view gave; then links, details, images, colours, reloading, keys, buttons and the wheel, for
-# real where it matters (xdotool). Runs inside the build container, beside scripts/smoke.
+# the view gave; then links, details, images, colours, keys, buttons, the wheel, copying, finding,
+# what is painted (scripts/pixels) and saving, for real where it matters (xdotool). Runs inside the
+# build container, beside scripts/smoke.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 part=${1:-}
 if [[ -z "$part" ]]; then
-  # The parts at once, each on a server of its own, far from the numbers that scripts/smoke tries
+  # The parts at once (they mostly wait), each on a server of its own, far from the numbers that scripts/smoke tries
   # at the same time.
   # Made here, or the servers race to make it and all but one have no socket there.
   mkdir -p -m 1777 /tmp/.X11-unix
   pids=() number=170
-  for part in pages moving copying; do
+  for part in pages moving copying finding looking saving; do
     xvfb-run -a -n "$number" -s "-screen 0 1280x1024x24" "$0" "$part" &
     pids+=($!) number=$((number + 20))
   done
@@ -22,12 +23,13 @@ if [[ -z "$part" ]]; then
 fi
 xdotool getdisplaygeometry >/dev/null || { echo "smoke-next $part: no X server" >&2; exit 1; }
 trial=${CARGO_TARGET_DIR:-target}/release/galley-next
+trial_path=$(realpath "$trial")
 XDG_CONFIG_HOME=$(mktemp -d)
 work=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'rm -rf "$XDG_CONFIG_HOME" "$work"' EXIT
 fixtures=(crates/core/tests/data/corpus/*/input.md target/fixtures/{readme-200kb,list-1mb,table-1mb,wide-table,code,code-1mb,huge-line,huge-cells,huge-heading,one-line}.md)
-links=target/fixtures/links.md
+links=target/fixtures/links.md copyfix=target/fixtures/copy.md
 
 fail=0 n=0
 bad() {
@@ -60,6 +62,7 @@ pointed() {
   timeout 60 "$trial" --offline --exit-after-first-frame --report-after=3 "${more[@]}" "$file" >"$work/log" 2>&1 &
   pid=$!
   if window=$(timeout 20 xdotool search --sync --onlyvisible --name "$title" | head -1) && [[ -n "$window" ]]; then
+    export WINDOW="$window"
     eval "$(xdotool getwindowgeometry --shell "$window")"
     # No window manager gives it the keyboard here.
     xdotool windowfocus --sync "$window" mousemove $((X + 120)) $((Y + 44)) sleep 0.3 "$@"
@@ -97,6 +100,7 @@ printf 'any\n' >"$work/picture.png"
 printf 'any\n' >"$work/program.jar"
 link_to picture.png >"$work/image.md"
 link_to program.jar >"$work/jar.md"
+printf 'One two three.\n\n- four\n- five\n' >"$work/select.md"
 
 pages() {
   for fixture in "${fixtures[@]}"; do
@@ -230,7 +234,7 @@ moving() {
 
 copying() {
   # Copying, read back from the clipboard: by the button, the menu, and real ones.
-  copyfix=target/fixtures/copy.md clip="$work/clip"
+  clip="$work/clip"
   block=$'curl -fsSL https://example.com/install.sh | bash\necho done'
   # copied WHAT TEXT: the clipboard has it; the next check starts without it.
   copied() {
@@ -254,7 +258,6 @@ copying() {
   copied "a real menu" copy-me-inline-code
   # Selecting: a word by a double click, a block by a third, all by Ctrl+A, and by dragging: words,
   # and past the window's bottom, which scrolls. A click takes the selection away.
-  printf 'One two three.\n\n- four\n- five\n' >"$work/select.md"
   pointed real 'select\.md' "$work/select.md" mousemove_relative -- -65 0 click --repeat 2 --delay 50 1 key ctrl+c
   copied "a double click" One
   pointed real 'select\.md' "$work/select.md" click --repeat 3 --delay 50 1 key ctrl+c
@@ -264,13 +267,28 @@ copying() {
   pointed real 'select\.md' "$work/select.md" mousemove_relative -- -119 0 mousedown 1 mousemove_relative 0 20 \
     mousemove_relative 200 200 mouseup 1 key ctrl+c
   copied "dragging" $'One two three.\n\nfour\nfive'
-  pointed real 'select\.md' "$work/select.md" key ctrl+a click 1 key ctrl+c
-  copied "a click after Ctrl+A" ''
+  pointed real 'select\.md' "$work/select.md" mousemove_relative -- -65 0 click --repeat 2 --delay 50 1 key ctrl+c \
+    sleep 0.5 key ctrl+a click 1 key ctrl+c
+  copied "a word, Ctrl+A and a click" One
+  # From a click to one with Shift.
+  pointed real 'select\.md' "$work/select.md" mousemove_relative -- -119 0 click 1 sleep 0.5 \
+    mousemove_relative 0 40 keydown shift click 1 keyup shift key ctrl+c
+  copied "Shift+click" 'One two three.'
   printf 'Line %s.\n\n' {1..400} >"$work/long.md"
+  pointed plainly 'long\.md' "$work/long.md" key ctrl+End
   pointed real 'long\.md' "$work/long.md" mousedown 1 mousemove_relative 0 30 mousemove_relative 0 940 sleep 1 mouseup 1 key ctrl+c
   top=$(field top_leaf "$real") lines=$(grep -c Line "$clip" 2>/dev/null || true)
   if ! is_number "$top" "$lines" || ((top < 8 || lines < top + 20)); then
     bad "dragging past the window's bottom did not scroll and select ($lines lines): $real"
+  fi
+  rm -f "$clip"
+  # And past its top, from the end: the leaves above are not laid out yet.
+  pointed real 'long\.md' "$work/long.md" key ctrl+End sleep 0.3 \
+    exec --sync --terminator END bash -c 'xdotool windowmove --sync "$WINDOW" 0 200' END \
+    mousemove 120 400 mousedown 1 mousemove 120 300 mousemove 120 100 sleep 1.2 mouseup 1 key ctrl+c
+  bottom=$(field top_leaf "$plainly") top=$(field top_leaf "$real")
+  if ! is_number "$bottom" "$top" || ((bottom < 100 || top > bottom - 8)); then
+    bad "dragging past the window's top did not scroll: $real / $plainly"
   fi
   rm -f "$clip"
   more=()
@@ -284,34 +302,42 @@ copying() {
     bad "selecting laid out text again, or drew nothing: $real / $idle"
   fi
 
+}
+
+finding() {
   # Finding, typed for real: the count, stepping, and Escape. The middle button pastes what is
   # selected.
   found() { grep -oE 'found="[^"]*"' <<<"$1" | cut -d'"' -f2 || true; }
+  # F3 is key 69: by its name xdotool finds it where it takes Ctrl or Alt.
   findfix=target/fixtures/find.md
   pointed first 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e
-  pointed last 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e Return F3 ctrl+g
+  pointed last 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e Return 69 ctrl+g
   pointed wrapped 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e shift+Return
+  pointed back 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e shift+69
   pointed shut 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e Escape
   probe_run none --find=no-such-text "$findfix"
   probe_run plain "$findfix" --click-at=1,1
-  [[ "$(found "$first")|$(found "$last")|$(found "$wrapped")|$(found "$none")" == '1 of 4|4 of 4|4 of 4|No matches' ]] ||
-    bad "find did not count and step: $first / $last / $wrapped / $none"
+  [[ "$(found "$first")|$(found "$last")|$(found "$wrapped")|$(found "$back")|$(found "$none")" == '1 of 4|4 of 4|4 of 4|4 of 4|No matches' ]] ||
+    bad "find did not count and step: $first / $last / $wrapped / $back / $none"
   top=$(field top_leaf "$first")
   if ! is_number "$top" || ((top < 50)); then bad "the first match was not scrolled to: $first"; fi
   was=$(field document_height "$plain") now=$(field document_height "$last")
   if ! is_number "$was" "$now" || ((now <= was)); then bad "the match in closed details did not open them: $last"; fi
   [[ "$(field document_height "$first")" == "$was" ]] || bad "finding changed the page's height: $first / $plain"
-  [[ "$(field top_leaf "$shut")" == "$top" ]] || bad "Escape did not leave the page where it was: $shut"
+  [[ "$(field top_leaf "$shut")|$(found "$shut")" == "$top|" ]] ||
+    bad "Escape did not close the bar and leave the page where it was: $shut"
   pointed pasted 'select\.md' "$work/select.md" click --repeat 3 --delay 50 1 key ctrl+f sleep 0.2 \
     mousemove_relative -- 0 -22 click 2
   [[ "$(found "$pasted")" == '1 of 1' ]] || bad "the selection was not pasted by the middle button: $pasted"
 
   # Another file in this window: dropped, and into the welcome too; one that is not there is not.
   probe_run fresh "$links" --click-at=1,1
+  probe_run located "$copyfix" --click-at=1,1
   probe_run dropped --drop="$links" --report-after=1 "$copyfix"
   probe_run welcomed --drop="$links" --report-after=1
   probe_run refused --drop="$work/no-such.md" --report-after=1 "$copyfix"
   want=$(field document_height "$fresh")
+  [[ "$(field top_leaf "$dropped") $(field reloads "$dropped")" == "0 0" ]] || bad "a dropped file is not shown from its top: $dropped"
   [[ "$(field document_height "$dropped")|$(field document_height "$welcomed")" == "$want|$want" ]] ||
     bad "a dropped file is not shown: $dropped / $welcomed"
   [[ "$(field notices "$refused")|$(field document_height "$refused")" == "1|$(field document_height "$located")" ]] ||
@@ -374,6 +400,133 @@ copying() {
     kill "$pid"
   fi
   wait "$pid" || bad "select.md did not end well: $(<"$work/log")"
+}
+
+# painted VAR COLOUR...: what xdotool runs to have the counts of these colours in the window in a file.
+painted() {
+  local into=$1
+  shift
+  shot=(exec --sync --terminator END bash -c "scripts/pixels \$WINDOW $* >$work/$into" END)
+}
+
+looking() {
+  # What is painted, by the colours in the window: the page and the text of the theme, a match and the
+  # current one, the tint of what is selected, a picture's own green, and the note of a link's address.
+  findfix=target/fixtures/find.md
+  look() { # THEME PAGE INK CURRENT SELECTED LINK-NOTE
+    local theme=$1 page=$2 ink=$3 current=$4 selected=$5 counts
+    more=(--theme="$theme")
+    painted plain "$page" "$ink" "$current" "$selected"
+    pointed run 'find\.md' "$findfix" "${shot[@]}"
+    painted found "$page" "$ink" "$current" "$selected"
+    pointed run 'find\.md' "$findfix" key ctrl+f sleep 0.2 key n e e d l e sleep 0.5 "${shot[@]}"
+    painted all "$page" "$ink" "$current" "$selected"
+    pointed run 'find\.md' "$findfix" key ctrl+a sleep 0.5 "${shot[@]}"
+    painted green 44cc11
+    pointed run 'images\.md' target/fixtures/images.md sleep 1 "${shot[@]}"
+    more=()
+    read -r -a counts <<<"$(cat "$work"/{plain,found,all,green} | tr '\n' ' ')"
+    # page ink current selected, three times, and the green.
+    if [[ "${#counts[@]}" != 13 ]] ||
+      ((counts[0] < 500000 || counts[1] < 5000 || counts[2] != 0 || counts[3] != 0)) ||
+      ((counts[4] < 500000 || counts[6] < 300 || counts[10] != 0 || counts[11] < 50000 || counts[12] < 500)); then
+      bad "$theme: not painted as it should be: ${counts[*]}"
+    fi
+  }
+  look light f6f5f4 2e3436 fda959 a2c4eb
+  look dark 353535 eeeeec c37305 3a567a
+  # Over a link its address shows in the window's corner: frames that are not there beside the text.
+  painted beside ffffff f6f5f4
+  pointed run 'web\.md' "$work/web.md" mousemove_relative 0 300 sleep 0.8 "${shot[@]}"
+  painted over ffffff f6f5f4
+  pointed run 'web\.md' "$work/web.md" sleep 0.8 "${shot[@]}"
+  [[ -s "$work/over" && "$(<"$work/over")" != "$(<"$work/beside")" ]] || bad "nothing shows a link's address: $(<"$work/over")"
+  # A picture is made in the size it is shown at: 300 x 200 of 30 x 20.
+  printf '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="#12ab34"/></svg>' >"$work/dot.svg"
+  printf '<img src="dot.svg" width="300">\n' >"$work/made.md"
+  painted made 12ab34
+  pointed run 'made\.md' "$work/made.md" sleep 1 "${shot[@]}"
+  [[ "$(<"$work/made")" == 60000 ]] || bad "a picture was not made in its size: $(<"$work/made") pixels"
+  # The window's class, by which a desktop file is found.
+  timeout 60 "$trial" --offline --exit-after-first-frame --report-after=2 "$links" >"$work/log" 2>&1 &
+  pid=$!
+  n=$((n + 1))
+  [[ -n "$(timeout 10 xdotool search --sync --onlyvisible --class '^galley-next$' | head -1)" ]] || bad "no window of class galley-next"
+  wait "$pid" || true
+
+  # What this program does not do is said, and not passed over.
+  for option in --press=F5 --screenshot="$work/no.png" --link-at=1,1 --no-such-option; do
+    status=0
+    timeout 10 "$trial" --exit-after-first-frame "$option" "$links" >"$work/log" 2>&1 || status=$?
+    n=$((n + 1))
+    [[ "$status" == 2 && -s "$work/log" ]] || bad "$option: exit $status: $(<"$work/log")"
+  done
+  status=0
+  timeout 10 "$trial" --exit-after-first-frame "$work/not-there.md" >"$work/log" 2>&1 || status=$?
+  n=$((n + 1))
+  [[ "$status" == 1 && "$(<"$work/log")" == *"cannot read the file"* ]] || bad "a missing file: exit $status: $(<"$work/log")"
+}
+
+saving() {
+  probe_run fresh --click-at=1,1 "$links"
+  want=$(field document_height "$fresh")
+  # A file that takes long to read: the window is there before, and the page comes when it is read.
+  mkfifo "$work/slow.md"
+  timeout 60 "$trial" --offline --exit-after-first-frame --report-after=1 "$work/slow.md" >"$work/log" 2>&1 &
+  pid=$!
+  n=$((n + 1))
+  timeout 10 xdotool search --sync --onlyvisible --name 'slow\.md' >/dev/null || bad "the window waits for its file"
+  sleep 0.5
+  timeout 10 cp "$links" "$work/slow.md" || bad "slow.md was not read"
+  wait "$pid" || bad "slow.md did not end well: $(<"$work/log")"
+  slow=$(<"$work/log")
+  [[ "$(field document_height "$slow") $(field reloads "$slow")" == "$want 0" ]] || bad "a slow file is not shown: $slow / $fresh"
+
+  # Saved while details are open and scrolled into: they stay open, and the page where it was.
+  { printf '<details><summary>More</summary>\n\n' && printf 'Line %s.\n\n' {1..200} && printf '</details>\n\nEnd.\n'; } >"$work/kept.md"
+  { cat "$work/kept.md" && echo 'And more.'; } >"$work/kept-new"
+  pointed opened 'kept\.md' "$work/kept.md" click 1 sleep 0.3 key Next key Next
+  pointed kept 'kept\.md' "$work/kept.md" click 1 sleep 0.3 key Next key Next sleep 0.3 \
+    exec --sync cp "$work/kept-new" "$work/kept.md"
+  was=$(field document_height "$opened") now=$(field document_height "$kept")
+  if ! is_number "$was" "$now" || ((was < 5000 || now < was)) || [[ "$(field reloads "$kept")" != 1 ]] ||
+    [[ "$(field top_leaf "$kept")" == 0 || "$(field top_leaf "$kept")" != "$(field top_leaf "$opened")" ]]; then
+    bad "a saved file did not keep its open details and its place: $kept / $opened"
+  fi
+
+  # Saved between following a link and going back: the way back was one in the old text.
+  cp "$links" "$work/way.md"
+  pointed way 'way\.md' "$work/way.md" click 1 sleep 0.3 exec --sync cp "$links" "$work/way.md"
+  cp "$links" "$work/way.md"
+  pointed gone 'way\.md' "$work/way.md" click 1 sleep 0.3 exec --sync --terminator END cp "$links" "$work/way.md" END sleep 0.8 key alt+Left
+  if [[ "$(field top_leaf "$way")" == 0 || "$(field top_leaf "$gone")" != "$(field top_leaf "$way")" ]]; then
+    bad "going back led to a place in the text from before it was saved: $gone / $way"
+  fi
+
+  # From a page with no scrollbar to one that needs it, and back.
+  printf 'One line.\n' >"$work/short.md"
+  cp "$work/short.md" "$work/grown.md"
+  probe_run small --click-at=1,1 "$work/short.md"
+  probe_run grown --rewrite-with="$links" "$work/grown.md"
+  probe_run shrunk --rewrite-with="$work/short.md" "$work/grown.md"
+  [[ "$(field document_height "$grown")|$(field document_height "$shrunk")" == "$want|$(field document_height "$small")" ]] ||
+    bad "not laid out for the room there is after a save: $grown / $shrunk"
+
+  # A path from the root is looked for in the folders above the document, also when the document was
+  # given by a name from where one is.
+  mkdir -p "$work/repo/.git" "$work/repo/docs"
+  cp "$links" "$work/repo/other.md"
+  link_to /other.md >"$work/repo/docs/a.md"
+  n=$((n + 1))
+  rooted=$(cd "$work/repo/docs" && timeout 60 "$trial_path" --offline --exit-after-first-frame --click-at=120,44 a.md 2>&1) || true
+  [[ "$(field opened "$rooted")" == "$work/repo/other.md" ]] || bad "a link from the root did not open its file: $rooted"
+
+  # Pictures that ask to be millions of pixels high, a hundred of them in a table's cell.
+  printf '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="32767"><rect width="1" height="32767" fill="red"/></svg>' >"$work/tall.svg"
+  { printf '| a | b |\n|---|---|\n| one ' && printf '<img src="tall.svg" width="800"> %.0s' {1..100} && printf '| two |\n\nEnd.\n'; } >"$work/giant.md"
+  pointed giant 'giant\.md' "$work/giant.md" sleep 0.5 key ctrl+a key Next key ctrl+c click 3 sleep 0.2 key Escape key ctrl+End \
+    mousedown 1 mousemove_relative 0 200 mouseup 1 key ctrl+Home
+  [[ "$(field leaves "$giant")" =~ ^[0-9]+$ ]] || bad "giant pictures ended the program: $giant"
 }
 
 "$part"

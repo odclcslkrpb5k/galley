@@ -47,12 +47,12 @@ impl Colors {
         Color::rgb(0xff, 0xd9, 0x33).over(self.page, 128)
     }
 
-    /// Behind what was found; the current match is written in black.
+    /// Behind what was found, as in the GTK version.
     pub(crate) fn found(self, is_current: bool) -> Color {
-        if is_current {
-            Color::rgb(0xff, 0x96, 0x32)
-        } else {
-            self.link.over(self.page, 77)
+        match (is_current, self.dark) {
+            (true, false) => Color::rgb(0xff, 0x96, 0x32).over(self.page, 204),
+            (true, true) => Color::rgb(0xd2, 0x7a, 0x00).over(self.page, 230),
+            (false, _) => self.link.over(self.page, 64),
         }
     }
 

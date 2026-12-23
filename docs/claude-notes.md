@@ -443,3 +443,32 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   meant for the container, ran in the shell on the user's desktop. It changed nothing (every write was refused, no
   window matched). It was the second inline script broken by nested quoting that day. Eliminate: a script that contains
   another goes into a file by the Write tool, never inline.
+- 2026-12-23: Stage 5 of the paranoid-ui plan, approved by the user: three reviews of `galley-next` by separate agents,
+  by reading only; each finding checked before it was fixed. `scripts/smoke-next` got two parts, `looking` (what is
+  painted, by the colours in the window: scripts/pixels) and `saving`; run on the program from before the fixes, the
+  new checks fail for the bugs they are for (all but the one for a page that grows a scrollbar on a save, which that
+  program passes). Fixed, with the rung of each:
+  - A hundred pictures of 1 x 32767 in a table's cell ended the program: `i32` overflow. No side of a picture is over
+    65536 now (Eliminate), and places are added with `moved` and `seen_from`, which saturate (Substitute).
+  - `gio info` prints a file's name as it is, so one with a line end could say what its own type is, and be opened though
+    it is a program. Names with control characters are refused, and the last line counts (Eliminate).
+  - A saved file closed its details, kept the way back into the old text, and more of the kind: `replace` reset the
+    page's fields one by one. All that belongs to a document is one struct now, `Shown`, made whole (Eliminate).
+  - Layouts by threads went on after they were of no use: they look at the newest one's number at each leaf (Engineer).
+  - Every width a window passed through had each picture made: only the size wished last is (Eliminate).
+  - An older read of a file could take the place of a newer one: reads are numbered (Engineer).
+  - A document given by a relative path had wrong links to `/x`: the path is made absolute at the start (Eliminate).
+  - Watching ended when the folder was replaced, dragging upwards stopped scrolling, F3 went on with Ctrl or Alt held.
+    The keys' meaning now comes from `galley_view::navigation` alone (Eliminate).
+  - Options that did nothing were taken in silence; `ProbeArgs` is taken apart field by field, so that a new one does
+    not compile until it is decided on (Engineer).
+- 2026-12-23: Checks that could not fail, found by the reviews: Escape (the report said the same with a dead key), a
+  click after Ctrl+A (an empty clipboard either way). And one that could not pass for a key as a user presses it:
+  xdotool finds "F3" on a level that takes Ctrl or Alt, which the old code did not mind; key 69 it is now.
+- 2026-12-23: What measures both programs is in the repository: `scripts/side-by-side`, `tools/observer`. Table rows are
+  handed on to the pieces of a table and not copied: 4 ms less before the first frame of table-1mb, in both programs.
+- 2026-12-23: Found when smoke-next came to six parts at once: with all processors busy, the first JSX block of a document
+  stayed plain, in both programs. Compiling that grammar's patterns takes 200 ms of the thread's own time alone, and over
+  500, the limit for a block, beside seven others: a busy core does less in the same time, which `WorkClock` cannot
+  see. The limit is 1 s now (Protect: it is a margin; compiling apart from the block's own time would be the Engineer
+  fix, but syntect compiles as it reads).

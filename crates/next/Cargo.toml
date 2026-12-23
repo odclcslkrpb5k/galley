@@ -1,6 +1,6 @@
 [package]
 name = "galley-next"
-description = "A trial of galley on paranoid-ui (docs/paranoid-ui-plan.md, stage 3). Not released."
+description = "A trial of galley on paranoid-ui (docs/paranoid-ui-plan.md). Not released."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

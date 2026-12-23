@@ -1,7 +1,7 @@
-//! galley-next: galley on the paranoid-ui toolkit, on trial (docs/paranoid-ui-plan.md, stage 4).
+//! galley-next: galley on the paranoid-ui toolkit, on trial (docs/paranoid-ui-plan.md).
 //!
-//! It does what galley does, and text can be selected. It takes galley's command line, and passes over
-//! the options for what only GTK has.
+//! It does what galley does, and text can be selected. It takes galley's command line, and refuses the
+//! probe's options that it has nothing for.
 
 mod bar;
 mod colors;
@@ -18,16 +18,17 @@ mod watch;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bar::Bar;
 use colors::Colors;
-use galley_view::args::{self, Args, Mode, Theme};
+use galley_view::args::{self, Args, Mode, ProbeArgs, Theme};
 use galley_view::copying::{COPY_DOCUMENT, Choice};
 use galley_view::loading::{LoadError, Loaded, load};
+use galley_view::navigation::Action;
 use output::{print_line, report_error};
 use outside::Outside;
 use page::{AllLaid, Opened, Page};
@@ -70,11 +71,13 @@ enum Message {
     },
     Reload,
     /// A file as it is now.
-    Reread(PathBuf, Parcel),
+    Reread(PathBuf, u64, Parcel),
     /// Show these files: the first here, the others in windows of their own.
     Open(Vec<PathBuf>),
     /// The file to show here from now on.
-    Opened(PathBuf, Parcel),
+    Opened(PathBuf, u64, Parcel),
+    /// The first file, if the window was there before it was read.
+    Loaded(Parcel),
     /// Ask for a file to open.
     Ask,
     Asked(FileEvent),
@@ -125,6 +128,16 @@ enum Stage {
     AtEnd,
 }
 
+/// Numbers the reads of files, from any thread.
+#[derive(Debug, Clone, Default)]
+struct Reads(Arc<AtomicU64>);
+
+impl Reads {
+    fn next(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::Relaxed) + 1
+    }
+}
+
 struct Viewer {
     page: Id<Page>,
     window: WindowId,
@@ -133,6 +146,17 @@ struct Viewer {
     file: Option<PathBuf>,
     /// The number of the file shown, which ends the watching of those before it.
     showing: Arc<AtomicU64>,
+    /// How many reads were begun, and which of them is shown: an older one that ends later is dropped.
+    reads: Reads,
+    shown_read: u64,
+    /// The read that the file shown was opened with.
+    opened_read: u64,
+    /// The window is there, and its file is still being read.
+    is_loading: bool,
+    /// When it was handed to the page.
+    loaded_at: Instant,
+    /// Told to `main`: the file could not be read after all.
+    has_failed: Arc<AtomicBool>,
     dialog: Option<FileDialog<Message>>,
     args: Args,
     started: Instant,
@@ -177,15 +201,88 @@ impl Viewer {
         }
     }
 
+    /// The first file was read, after the window was made.
+    fn take_first(
+        &mut self,
+        program: &mut Program<Message>,
+        parcel: &Parcel,
+    ) -> Result<(), UiError> {
+        // Another file was opened meanwhile.
+        if !std::mem::take(&mut self.is_loading) {
+            return Ok(());
+        }
+        match unpacked(parcel) {
+            Some(Ok(loaded)) => {
+                self.loaded_at = Instant::now();
+                self.loader_wait = self.started.elapsed().saturating_sub(self.loader_wait);
+                let (opened, proxy) = (self.opened(), program.proxy());
+                self.change(program, |page| {
+                    *page = Page::new(loaded, opened, proxy);
+                    Response::none().layout()
+                })
+            }
+            failed => {
+                if let Some(Err(why)) = failed {
+                    report_error(why);
+                }
+                self.has_failed.store(true, Ordering::Relaxed);
+                program.quit();
+                Ok(())
+            }
+        }
+    }
+
+    /// Opens another file in its own window, or says why not.
+    fn start_told(
+        &self,
+        program: &mut Program<Message>,
+        token: &LaunchToken,
+        other: &Other,
+    ) -> Result<(), UiError> {
+        match self.start_other(token, other) {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                let notice = format!("cannot open {}: {why}", other.path.display());
+                self.tell(program, notice)
+            }
+        }
+    }
+
+    /// Reads the file again, though nothing says that it changed.
+    fn reload(&self, program: &Program<Message>) {
+        // The first read is not even done.
+        let Some(file) = self.file.clone().filter(|_| !self.is_loading) else {
+            return;
+        };
+        let (proxy, reads) = (program.proxy(), self.reads.clone());
+        // If the program ends meanwhile, there is nobody to tell.
+        drop(thread::spawn(move || {
+            drop(proxy.send(reread(&file, &reads)));
+        }));
+    }
+
+    /// What the page is told of the first file.
+    fn opened(&self) -> Opened {
+        opened(&self.args, self.file.clone(), Colors::new(self.is_dark))
+    }
+
     /// Another file was read, to be shown here.
     fn take_opened(
         &mut self,
         program: &mut Program<Message>,
         path: PathBuf,
+        number: u64,
         parcel: &Parcel,
     ) -> Result<(), UiError> {
+        // One asked for later is shown already.
+        if number < self.opened_read {
+            return Ok(());
+        }
         match unpacked(parcel) {
-            Some(Ok(loaded)) => self.show_file(program, path, loaded),
+            Some(Ok(loaded)) => {
+                (self.opened_read, self.shown_read) = (number, number);
+                self.show_file(program, path, loaded)
+            }
             Some(Err(why)) => self.tell(program, format!("cannot open {}: {why}", path.display())),
             None => Ok(()),
         }
@@ -247,7 +344,7 @@ impl Viewer {
             }
             self.report = Some(report);
         }
-        self.watch_file(program);
+        self.watch_file(program)?;
         self.watch_desktop(program);
         if self.report.is_some() {
             probe::tick(program.proxy());
@@ -298,21 +395,23 @@ impl Viewer {
     }
 
     /// Watches the file, until another is shown.
-    fn watch_file(&self, program: &Program<Message>) {
+    fn watch_file(&self, program: &mut Program<Message>) -> Result<(), UiError> {
         let Some(file) = self.file.clone() else {
-            return;
+            return Ok(());
         };
         let (proxy, showing) = (program.proxy(), Arc::clone(&self.showing));
         let number = showing.load(Ordering::Relaxed);
-        let read = file.clone();
+        let (read, reads) = (file.clone(), self.reads.clone());
         let watched = watch::watch(&file, move || {
-            showing.load(Ordering::Relaxed) == number && proxy.send(reread(&read)).is_ok()
+            showing.load(Ordering::Relaxed) == number && proxy.send(reread(&read, &reads)).is_ok()
         });
         if let Err(why) = watched {
-            report_error(format_args!(
+            let notice = format!(
                 "changes to the file will not show by themselves ({why}); Ctrl+R reloads it"
-            ));
+            );
+            self.tell(program, notice)?;
         }
+        Ok(())
     }
 
     /// Watches what says whether the desktop is dark.
@@ -361,6 +460,14 @@ impl Viewer {
             program.quit();
             return Ok(());
         }
+        // A frame of the empty window, while a large file is read, is not the first that counts.
+        if self.is_loading
+            || at
+                .checked_sub(spent)
+                .is_none_or(|begun| begun < self.loaded_at)
+        {
+            return Ok(());
+        }
         self.first_frame(program)?;
         self.change(program, Page::after_frame)?;
         if self.args.probe.bench_scroll && self.stage == Stage::Reading {
@@ -395,11 +502,11 @@ impl Viewer {
     fn open(&mut self, program: &mut Program<Message>, files: Vec<PathBuf>) {
         let mut files = files.into_iter();
         if let Some(path) = files.next() {
-            let proxy = program.proxy();
+            let (proxy, path, number) = (program.proxy(), absolute(path), self.reads.next());
             drop(thread::spawn(move || {
                 let parcel = Arc::new(Mutex::new(Some(load(&path))));
                 // If the program has ended, nobody wants it.
-                drop(proxy.send(Message::Opened(path, parcel)));
+                drop(proxy.send(Message::Opened(path, number, parcel)));
             }));
         }
         for path in files {
@@ -419,11 +526,12 @@ impl Viewer {
         loaded: Loaded,
     ) -> Result<(), UiError> {
         self.showing.fetch_add(1, Ordering::Relaxed);
+        self.is_loading = false;
+        self.loaded_at = Instant::now();
         self.file = Some(path.clone());
         self.page(program)?.set_title(title_of(Some(&path)));
         self.find(program, |page| page.show(loaded, path))?;
-        self.watch_file(program);
-        Ok(())
+        self.watch_file(program)
     }
 
     /// Asks for a file, beside the one shown.
@@ -607,13 +715,66 @@ fn options_for(args: &Args, other: &Other) -> Vec<OsString> {
 }
 
 /// Reads the file again, for the message that brings it.
-fn reread(file: &Path) -> Message {
+fn reread(file: &Path, reads: &Reads) -> Message {
+    // Numbered before it is read: what it finds is no older than that.
+    let number = reads.next();
     let parcel = Arc::new(Mutex::new(Some(watch::reread(file))));
-    Message::Reread(file.to_path_buf(), parcel)
+    Message::Reread(file.to_path_buf(), number, parcel)
 }
 
 fn unpacked(parcel: &Parcel) -> Option<Reread> {
     parcel.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// The path from the root: a link to `/x` in a document is looked up in the folders above it.
+fn absolute(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
+}
+
+/// Options that ask for what this program does not do, which would otherwise be passed over.
+fn unsupported(probe: &ProbeArgs) -> Option<&'static str> {
+    // Named one by one, so that a new one has to be decided on here.
+    let ProbeArgs {
+        exit_after_first_frame: _,
+        bench_scroll: _,
+        check_heights: _,
+        no_prepare,
+        t0: _,
+        screenshot,
+        link_at,
+        click_at: _,
+        wait_images: _,
+        wait_highlights: _,
+        press,
+        rewrite_with: _,
+        report_after: _,
+        drop: _,
+        menu_at: _,
+        copy: _,
+        clipboard_to: _,
+        find: _,
+    } = probe;
+    [
+        (*no_prepare, "--no-prepare"),
+        (screenshot.is_some(), "--screenshot"),
+        (link_at.is_some(), "--link-at"),
+        (!press.is_empty(), "--press"),
+    ]
+    .into_iter()
+    .find_map(|(is_given, name)| is_given.then_some(name))
+}
+
+/// What the page is told.
+fn opened(args: &Args, path: Option<PathBuf>, colors: Colors) -> Opened {
+    Opened {
+        path,
+        anchor: args.anchor.clone(),
+        offline: args.offline,
+        colors,
+        zoom: args.zoom,
+        bare: args.probe.check_heights,
+        color_all: args.probe.wait_highlights,
+    }
 }
 
 /// The window's title.
@@ -627,29 +788,19 @@ fn title_of(file: Option<&Path>) -> String {
 /// What a key means to the window, that the page or the find bar had no use for.
 fn window_key(key: Key, held: Modifiers) -> Message {
     let only_ctrl = held.ctrl && !held.shift && !held.alt && !held.logo;
-    let step = if held.shift { -1 } else { 1 };
-    match key {
-        Key::Escape => Message::CloseFind,
-        Key::F(3) => Message::FindStep(step),
-        Key::Char('g' | 'G') if held.ctrl && !held.alt && !held.logo => Message::FindStep(step),
-        Key::Char('f' | 'F') if only_ctrl => Message::OpenFind,
-        Key::Char('o' | 'O') if only_ctrl => Message::Ask,
-        Key::Char('e' | 'E') if only_ctrl => Message::Edit,
-        Key::Char(_)
-        | Key::Tab
-        | Key::Enter
-        | Key::Backspace
-        | Key::Delete
-        | Key::Left
-        | Key::Right
-        | Key::Up
-        | Key::Down
-        | Key::Home
-        | Key::End
-        | Key::PageUp
-        | Key::PageDown
-        | Key::Menu
-        | Key::F(_) => Message::Key(key, held),
+    if key == Key::Escape {
+        return Message::CloseFind;
+    }
+    if only_ctrl && matches!(key, Key::Char('o' | 'O')) {
+        return Message::Ask;
+    }
+    match page::action(key, held) {
+        Some(Action::Find) => Message::OpenFind,
+        Some(Action::FindNext) => Message::FindStep(1),
+        Some(Action::FindPrevious) => Message::FindStep(-1),
+        Some(Action::Edit) => Message::Edit,
+        // The page's.
+        Some(_) | None => Message::Key(key, held),
     }
 }
 
@@ -689,21 +840,27 @@ impl App for Viewer {
             }
             Message::Travel { back } => self.change(program, |page| page.travel(back)),
             Message::Reload => {
-                if let Some(file) = self.file.clone() {
-                    let proxy = program.proxy();
-                    // If the program ends meanwhile, there is nobody to tell.
-                    drop(thread::spawn(move || drop(proxy.send(reread(&file)))));
-                }
+                self.reload(program);
                 Ok(())
             }
-            // Read before another file was shown.
-            Message::Reread(file, _) if self.file.as_ref() != Some(&file) => Ok(()),
-            Message::Reread(_, parcel) => self.take_reread(program, &parcel),
+            // Read before another file was shown, or before the file was read again.
+            Message::Reread(file, number, _)
+                if self.file.as_ref() != Some(&file) || number < self.shown_read =>
+            {
+                Ok(())
+            }
+            Message::Reread(_, number, parcel) => {
+                self.shown_read = number;
+                self.take_reread(program, &parcel)
+            }
             Message::Open(files) => {
                 self.open(program, files);
                 Ok(())
             }
-            Message::Opened(path, parcel) => self.take_opened(program, path, &parcel),
+            Message::Opened(path, number, parcel) => {
+                self.take_opened(program, path, number, &parcel)
+            }
+            Message::Loaded(parcel) => self.take_first(program, &parcel),
             Message::Ask => self.ask(program),
             Message::Asked(event) => self.asked(program, event),
             Message::Outside(what) => {
@@ -756,13 +913,7 @@ impl App for Viewer {
                 self.open_other(program, other);
                 Ok(())
             }
-            Message::Start(token, other) => match self.start_other(&token, &other) {
-                Ok(()) => Ok(()),
-                Err(why) => self.tell(
-                    program,
-                    format!("cannot open {}: {why}", other.path.display()),
-                ),
-            },
+            Message::Start(token, other) => self.start_told(program, &token, &other),
             Message::Probe => self.probe(program),
             Message::Pasted(text) => {
                 self.write_clipboard(text);
@@ -815,15 +966,20 @@ fn page_look(colors: Colors) -> theme::Theme {
     look
 }
 
+/// The icon that window lists show, as the desktop file names it for the installed Galley.
+const ICON: &[u8] = include_bytes!("../../../data/io.github.odclcslkrpb5k.Galley.svg");
+const ICON_SIZE: Size = Size::new(48, 48);
+
 fn show(args: Args, started: Instant) -> Result<bool, RunError> {
-    let file = args.file.clone();
+    let file = args.file.clone().map(absolute);
     let title = title_of(file.as_deref());
     // Read and parsed while the toolkit connects.
     let path = file.clone();
     let reading = thread::spawn(move || match path {
-        Some(path) => load(&path).map_err(|why| why.to_string()),
+        Some(path) => load(&path),
         None => Ok(galley_view::loading::nothing()),
     });
+    let icon = thread::spawn(|| pictures::drawing(ICON, ICON_SIZE));
     let is_dark = match args.theme {
         Theme::System => desktop::is_dark(),
         Theme::Light => false,
@@ -832,33 +988,37 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
     let colors = Colors::new(is_dark);
     let mut options = Options::new("galley-next");
     options.theme = look(colors);
-    let mut loaded_well = true;
-    run(options, |program| {
+    // Without one the window list shows its own.
+    options.icon = icon.join().ok().flatten();
+    let has_failed = Arc::new(AtomicBool::new(false));
+    let failing = Arc::clone(&has_failed);
+    let result = run(options, |program| {
         let asked = Instant::now();
-        let loaded = match reading.join() {
-            Ok(Ok(loaded)) => loaded,
-            Ok(Err(why)) => {
-                report_error(why);
-                loaded_well = false;
-                return Err(UiError::Gone);
-            }
-            Err(_panicked) => {
-                report_error("the document could not be laid out");
-                loaded_well = false;
-                return Err(UiError::Gone);
-            }
-        };
-        let loader_wait = asked.elapsed();
         let proxy = program.proxy();
-        let opened = Opened {
-            path: file.clone(),
-            anchor: args.anchor.clone(),
-            offline: args.offline,
-            colors,
-            zoom: args.zoom,
-            bare: args.probe.check_heights,
-            color_all: args.probe.wait_highlights,
+        // A large file is still being read by now: the window does not wait for it.
+        let is_loading = !reading.is_finished();
+        let loaded = if is_loading {
+            let proxy = proxy.clone();
+            drop(thread::spawn(move || {
+                let parcel = Arc::new(Mutex::new(reading.join().ok()));
+                // If the program has ended, nobody wants it.
+                drop(proxy.send(Message::Loaded(parcel)));
+            }));
+            galley_view::loading::nothing()
+        } else {
+            match reading.join() {
+                Ok(Ok(loaded)) => loaded,
+                failed => {
+                    match failed {
+                        Ok(Err(why)) => report_error(why),
+                        Ok(Ok(_)) | Err(_) => report_error("the document could not be laid out"),
+                    }
+                    failing.store(true, Ordering::Relaxed);
+                    return Err(UiError::Gone);
+                }
+            }
         };
+        let opened = opened(&args, file.clone(), colors);
         let opened = program.open(Window::new(title).size(SIZE), |ui| {
             ui.set_theme(page_look(colors));
             ui.on_frame(|news| Some(Message::Frame(news)));
@@ -884,15 +1044,29 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
             dialog: None,
             args,
             started,
-            loader_wait,
+            // While it is still loading: when that began to matter.
+            loader_wait: if is_loading {
+                asked.duration_since(started)
+            } else {
+                asked.elapsed()
+            },
+            reads: Reads::default(),
+            shown_read: 0,
+            opened_read: 0,
+            is_loading,
+            loaded_at: started,
+            has_failed: failing,
             is_dark,
             stage: Stage::Opening,
             frames: Frames::default(),
             report: None,
         })
-    })
-    .map(|()| true)
-    .or_else(|why| if loaded_well { Err(why) } else { Ok(false) })
+    });
+    match result {
+        Err(_) | Ok(()) if has_failed.load(Ordering::Relaxed) => Ok(false),
+        Ok(()) => Ok(true),
+        Err(why) => Err(why),
+    }
 }
 
 fn main() -> ExitCode {
@@ -901,9 +1075,14 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(why) => {
             report_error(why);
+            report_error(args::USAGE);
             return ExitCode::from(2);
         }
     };
+    if let Some(option) = unsupported(&args.probe) {
+        report_error(format_args!("{option} is not among what this program does"));
+        return ExitCode::from(2);
+    }
     let text = match args.mode {
         Mode::Help => Some(args::USAGE.to_owned()),
         Mode::Version => Some(format!("galley-next {}", env!("CARGO_PKG_VERSION"))),
@@ -931,6 +1110,51 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a key does to the window; "Key" if that is for the page to say.
+    fn key(key: Key, ctrl: bool, shift: bool, alt: bool) -> String {
+        let held = Modifiers {
+            shift,
+            ctrl,
+            alt,
+            logo: false,
+        };
+        let message = format!("{:?}", window_key(key, held));
+        if message.starts_with("Key(") {
+            "Key".to_owned()
+        } else {
+            message
+        }
+    }
+
+    #[test]
+    fn keys_do_what_they_do_in_the_gtk_version() {
+        assert_eq!(key(Key::Escape, false, false, false), "CloseFind");
+        let ctrl = |typed| key(Key::Char(typed), true, false, false);
+        let done = ['f', 'F', 'g', 'e', 'o', 'r'].map(ctrl);
+        let wanted = ["OpenFind", "OpenFind", "FindStep(1)", "Edit", "Ask", "Key"];
+        assert_eq!(done, wanted);
+        assert_eq!(key(Key::Char('G'), true, true, false), "FindStep(-1)");
+        assert_eq!(key(Key::F(3), false, false, false), "FindStep(1)");
+        assert_eq!(key(Key::F(3), false, true, false), "FindStep(-1)");
+        // With other keys held they are not these.
+        assert_eq!(key(Key::F(3), true, false, false), "Key");
+        assert_eq!(key(Key::Char('o'), true, true, false), "Key");
+        assert_eq!(key(Key::Char('o'), true, false, true), "Key");
+        assert_eq!(key(Key::Char('o'), false, false, false), "Key");
+    }
+
+    #[test]
+    fn what_this_program_does_not_do_is_named() {
+        let named = |option: &str| {
+            let given = ["--exit-after-first-frame", option].map(OsString::from);
+            unsupported(&args::parse(given).expect("parsed").probe)
+        };
+        assert_eq!(named("--screenshot=a.png"), Some("--screenshot"));
+        assert_eq!(named("--link-at=1,1"), Some("--link-at"));
+        assert_eq!(named("--press=F5"), Some("--press"));
+        assert_eq!(named("--find=x"), None);
+    }
 
     #[test]
     fn another_file_opens_as_this_one_is_shown() {

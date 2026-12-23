@@ -17,6 +17,7 @@ mod welcome;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -55,8 +56,12 @@ const THREADS: usize = 4;
 /// A document estimated to be this many times as high as the view has a scrollbar for certain.
 const SURELY_LONGER: i64 = 3;
 /// More layouts than this, and those further than `NEAR` leaves from the view go.
-const KEPT: usize = 512;
-const NEAR: usize = 128;
+const KEPT: usize = 96;
+const NEAR: usize = 24;
+/// A document with no more text than this is laid out at once: no thread is worth it.
+const AT_ONCE: usize = 32 * 1024;
+/// Bytes of pictures made in the size they are drawn at, kept when they are out of sight.
+const MADE_BUDGET: usize = 32 * 1024 * 1024;
 /// Leaves laid out again at once when their images arrive. More are left to the threads.
 const FEW: usize = 64;
 
@@ -110,7 +115,14 @@ impl Document {
     }
 
     /// Every leaf's height, by `THREADS` threads that lay it out.
-    fn heights(&self, look: Look, typefaces: &Typefaces) -> Vec<i64> {
+    ///
+    /// Stops once it is not wanted any more: the answer is then of no use.
+    fn heights(
+        &self,
+        look: Look,
+        typefaces: &Typefaces,
+        is_wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Vec<i64> {
         let share = self.paints.len().div_ceil(THREADS).max(1);
         let lay = |paints: &[LeafPaint]| -> Vec<i64> {
             let mut typesetter = Typesetter::new(typefaces.clone());
@@ -123,6 +135,7 @@ impl Document {
             };
             paints
                 .iter()
+                .take_while(|_| is_wanted())
                 .map(|paint| {
                     self.lay(paint, look, &now, &mut columns, &mut typeset)
                         .height
@@ -227,9 +240,9 @@ pub(crate) struct Opened {
     pub(crate) color_all: bool,
 }
 
-pub(crate) struct Page {
-    opened: Opened,
-    proxy: Proxy<Message>,
+/// Everything that belongs to the document shown. It is made whole from what was loaded: a file read
+/// again or another one takes nothing over but what `replace` names.
+struct Shown {
     document: Arc<Document>,
     anchors: HashMap<String, LeafId>,
     gallery: Gallery<Picture>,
@@ -241,15 +254,11 @@ pub(crate) struct Page {
     code_texts: Vec<String>,
     /// The paints of each code block.
     code_blocks: HashMap<CodeBlockId, Range<usize>>,
+    /// The bytes of all text: how much work it is to lay out.
+    bytes: usize,
 
-    look: Option<Look>,
     /// The text width, the fonts' generation and the zoom that all below was laid out for.
-    laid_for: Option<(i64, u64, u64)>,
-    view: Size,
-    epoch: u64,
-    /// The first of two calls of `layout` was answered without any work: the scrollbar that takes
-    /// some of the width is certain to come.
-    awaits_bar: bool,
+    laid_for: Option<Content>,
     /// The leaves in sight laid out, and others near them.
     near: BTreeMap<usize, Laid>,
     /// Every leaf's height when it is shown: estimated, until it was laid out.
@@ -268,24 +277,107 @@ pub(crate) struct Page {
     history: History<Spot>,
     /// What the left button went down on.
     pressed: Option<Hit>,
+    /// Pictures made in the size they are drawn at.
+    made: HashMap<ImageId, Making>,
+    /// Where the view was at the last frame.
+    framed_at: Option<i64>,
+    notice: Option<String>,
+    selecting: select::Selecting,
+    hover: hover::Hover,
+    /// The code block whose button was just used.
+    copied: Option<CodeBlockId>,
+}
+
+/// The text width, the fonts' generation and the zoom.
+type Content = (i64, u64, u64);
+
+/// A picture that is made, or was, in the size it is drawn at.
+#[derive(Debug)]
+struct Making {
+    size: Size,
+    /// The last one made: until `size` is, one of another size.
+    image: Option<Arc<Image>>,
+    /// It cannot be made: it is too large, or the thread is gone.
+    failed: bool,
+}
+
+impl Making {
+    fn is_under_way(&self) -> bool {
+        !self.failed
+            && self
+                .image
+                .as_ref()
+                .is_none_or(|image| image.size() != self.size)
+    }
+}
+
+impl Shown {
+    fn new(mut loaded: Loaded, opened: &Opened, fonts: &Arc<OnceLock<Arc<DrawingFonts>>>) -> Self {
+        let anchors = std::mem::take(&mut loaded.anchors);
+        let open = std::mem::take(&mut loaded.details);
+        let code_texts = std::mem::take(&mut loaded.code_texts);
+        let (document, gallery, highlighting) = parts(loaded, opened, fonts);
+        Self {
+            tables: pieces(&document.paints),
+            code_blocks: code_block_ranges(&document.paints),
+            bytes: document.paints.iter().map(bytes_of).sum(),
+            document: Arc::new(document),
+            anchors,
+            gallery,
+            highlighting,
+            open,
+            code_texts,
+            laid_for: None,
+            near: BTreeMap::new(),
+            heights: Vec::new(),
+            exact: false,
+            dirty: BTreeSet::new(),
+            tops: Tops::new(std::iter::empty()),
+            columns: ColumnWidths::new(),
+            place: (0, i64::MIN),
+            spot: None,
+            history: History::default(),
+            pressed: None,
+            made: HashMap::new(),
+            framed_at: None,
+            notice: None,
+            selecting: select::Selecting::default(),
+            hover: hover::Hover::default(),
+            copied: None,
+        }
+    }
+}
+
+/// The bytes of a paint's text, with its cells'.
+fn bytes_of(paint: &LeafPaint) -> usize {
+    let cells = paint.table.iter().flat_map(|table| &table.rows);
+    let cells = cells.flat_map(|row| &row.cells).map(|cell| cell.text.len());
+    paint.text.len() + cells.sum::<usize>()
+}
+
+pub(crate) struct Page {
+    opened: Opened,
+    proxy: Proxy<Message>,
+    shown: Shown,
+
+    look: Option<Look>,
+    view: Size,
+    /// The number of the newest layout by threads: those before it stop.
+    epoch: Arc<AtomicU64>,
+    /// The toolkit calls `layout` with all the room, and if the page is higher than that at once again
+    /// with less, for the scrollbar. This is the width of the first call when a second is to come.
+    halfway: Option<i32>,
+    /// What the scrollbar took of the width last time.
+    bar: i32,
     wheel_zoom: WheelZoom,
 
     /// The fonts for the text of drawings, known once there are fonts at all.
     fonts: Arc<OnceLock<Arc<DrawingFonts>>>,
     maker: Maker,
-    /// Pictures made in the size they are drawn at. `None` while that is under way, or if it failed.
-    made: HashMap<ImageId, (Size, Option<Arc<Image>>)>,
     collecting: bool,
-    /// Where the view was at the last frame.
-    framed_at: Option<i64>,
-    notice: Option<String>,
-    selecting: select::Selecting,
     /// What selected text is painted over with.
     tint: Option<Image>,
     finding: find::Finding,
-    hover: hover::Hover,
-    /// The code block whose button was just used.
-    copied: Option<CodeBlockId>,
     welcome: Option<welcome::Welcome>,
     counts: Counts,
     bench: Option<Bench>,
@@ -294,7 +386,7 @@ pub(crate) struct Page {
 impl std::fmt::Debug for Page {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Page")
-            .field("place", &self.place)
+            .field("place", &self.shown.place)
             .finish_non_exhaustive()
     }
 }
@@ -337,99 +429,59 @@ fn pieces(paints: &[LeafPaint]) -> HashMap<TableId, Vec<usize>> {
 }
 
 impl Page {
-    pub(crate) fn new(mut loaded: Loaded, opened: Opened, proxy: Proxy<Message>) -> Self {
+    pub(crate) fn new(loaded: Loaded, opened: Opened, proxy: Proxy<Message>) -> Self {
         let fonts = Arc::new(OnceLock::new());
-        let anchors = std::mem::take(&mut loaded.anchors);
-        let open = std::mem::take(&mut loaded.details);
-        let code_texts = std::mem::take(&mut loaded.code_texts);
-        let (document, gallery, highlighting) = parts(loaded, &opened, &fonts);
-        let leaves = document.paints.len();
+        let shown = Shown::new(loaded, &opened, &fonts);
         let mut page = Self {
-            tables: pieces(&document.paints),
-            code_blocks: code_block_ranges(&document.paints),
-            code_texts,
             tint: select::tint(opened.colors),
             opened,
             proxy,
-            document: Arc::new(document),
-            anchors,
-            gallery,
-            highlighting,
-            open,
             look: None,
-            laid_for: None,
             view: Size::new(0, 0),
-            epoch: 0,
-            awaits_bar: false,
-            near: BTreeMap::new(),
-            heights: Vec::new(),
-            exact: false,
-            dirty: BTreeSet::new(),
-            tops: Tops::new(std::iter::empty()),
-            columns: ColumnWidths::new(),
-            place: (0, i64::MIN),
-            spot: None,
-            history: History::default(),
-            pressed: None,
+            epoch: Arc::default(),
+            halfway: None,
+            bar: 0,
             wheel_zoom: WheelZoom::default(),
             fonts,
             maker: Maker::default(),
-            made: HashMap::new(),
             collecting: false,
-            framed_at: None,
-            notice: None,
-            selecting: select::Selecting::default(),
             finding: find::Finding::default(),
-            hover: hover::Hover::default(),
-            copied: None,
             welcome: None,
             counts: Counts {
-                leaves,
+                leaves: shown.document.paints.len(),
                 ..Counts::default()
             },
             bench: None,
+            shown,
         };
         // One that is not there is told of after the first frame.
         let asked = page.opened.anchor.as_ref();
         if let Some(paint) = asked.and_then(|name| page.anchor(name)) {
             page.opened.anchor = None;
             page.open_around(paint);
-            page.place = (paint, 0);
+            page.shown.place = (paint, 0);
         }
         page
     }
 
-    /// Shows what the file holds now: from the same leaf on, with the remote images and the colours
-    /// that are still good.
-    pub(crate) fn replace(&mut self, mut loaded: Loaded) -> Response<Message> {
-        self.anchors = std::mem::take(&mut loaded.anchors);
-        self.open = std::mem::take(&mut loaded.details);
-        self.code_texts = std::mem::take(&mut loaded.code_texts);
-        let (document, mut gallery, mut highlighting) = parts(loaded, &self.opened, &self.fonts);
-        gallery.adopt(&self.gallery);
-        highlighting.adopt(&self.highlighting);
-        (self.gallery, self.highlighting) = (gallery, highlighting);
-        self.tables = pieces(&document.paints);
-        self.code_blocks = code_block_ranges(&document.paints);
-        let last = document.paints.len().saturating_sub(1);
-        self.document = Arc::new(document);
-        self.made.clear();
-        self.pressed = None;
-        self.notice = None;
-        self.copied = None;
-        self.hover = hover::Hover::default();
-        self.forget_selection();
-        self.framed_at = None;
-        self.laid_for = None;
-        // The heights known are the old document's.
-        self.exact = false;
-        self.counts.reloads += 1;
-        self.counts.leaves = self.document.paints.len();
-        if self.position() > 0 {
-            self.place = (self.place.0.min(last), 0);
+    /// Shows what the file holds now: from the same place on, with the details around it open, and
+    /// with the remote images and the colours that are still good.
+    pub(crate) fn replace(&mut self, loaded: Loaded) -> Response<Message> {
+        // Read again twice before a layout: still the place that the first one kept.
+        let here = self.shown.spot.unwrap_or_else(|| self.here());
+        let mut shown = Shown::new(loaded, &self.opened, &self.fonts);
+        shown.gallery.adopt(&self.shown.gallery);
+        shown.highlighting.adopt(&self.shown.highlighting);
+        self.shown = shown;
+        let last = self.shown.document.paints.len().saturating_sub(1);
+        let spot = here.map(|(leaf, share)| (leaf.min(last), share));
+        if let Some((leaf, _)) = spot {
+            self.shown.place = (leaf, 0);
+            self.open_around(leaf);
         }
-        // Not where the old file's leaves would put it.
-        self.spot = Some((self.position() > 0).then_some((self.place.0, 0.0)));
+        self.shown.spot = Some(spot);
+        self.counts.reloads += 1;
+        self.counts.leaves = self.shown.document.paints.len();
         self.find_again();
         Response::none().layout()
     }
@@ -438,11 +490,12 @@ impl Page {
     pub(crate) fn show(&mut self, loaded: Loaded, path: PathBuf) -> Response<Message> {
         self.opened.path = Some(path);
         self.welcome = None;
-        self.history = History::default();
-        self.place = (0, i64::MIN);
-        let response = self.replace(loaded);
+        self.shown = Shown::new(loaded, &self.opened, &self.fonts);
+        self.shown.spot = Some(None);
         self.counts.reloads = 0;
-        response
+        self.counts.leaves = self.shown.document.paints.len();
+        self.find_again();
+        Response::none().layout()
     }
 
     /// Takes other colours: the desktop turned dark, or light.
@@ -450,7 +503,7 @@ impl Page {
         self.opened.colors = colors;
         self.tint = select::tint(colors);
         self.welcome = None;
-        self.near.clear();
+        self.shown.near.clear();
         Response::none().layout()
     }
 
@@ -463,33 +516,33 @@ impl Page {
     }
 
     pub(crate) fn images(&self) -> ImageCounts {
-        self.gallery.counts()
+        self.shown.gallery.counts()
     }
 
     pub(crate) fn highlights(&self) -> HighlightCounts {
-        self.highlighting.counts()
+        self.shown.highlighting.counts()
     }
 
     /// Whether images are loading, or code is being coloured.
     pub(crate) fn is_busy(&self) -> bool {
-        self.gallery.busy()
-            || self.highlighting.busy()
-            || self.made.values().any(|(_, image)| image.is_none())
+        self.shown.gallery.busy()
+            || self.shown.highlighting.busy()
+            || self.shown.made.values().any(Making::is_under_way)
     }
 
     /// Whether every leaf's height is exact.
     pub(crate) fn is_complete(&self) -> bool {
-        self.exact
+        self.shown.exact
     }
 
     /// The document's height without its margins, as the GTK version reports it.
     pub(crate) fn height(&self) -> i64 {
-        self.tops.end()
+        self.shown.tops.end()
     }
 
     /// The leaf at the top of the view.
     pub(crate) fn top_leaf(&self) -> usize {
-        self.tops.leaf_at(self.position() - self.margin())
+        self.shown.tops.leaf_at(self.position() - self.margin())
     }
 
     // Where things are.
@@ -500,7 +553,7 @@ impl Page {
 
     /// The height of the document with its margins.
     fn length(&self) -> i64 {
-        self.tops.end() + 2 * self.margin()
+        self.shown.tops.end() + 2 * self.margin()
     }
 
     fn end(&self) -> i64 {
@@ -509,8 +562,8 @@ impl Page {
 
     /// How far down the document the view is.
     fn position(&self) -> i64 {
-        let (leaf, into) = self.place;
-        let top = self.tops.start(leaf).unwrap_or(0);
+        let (leaf, into) = self.shown.place;
+        let top = self.shown.tops.start(leaf).unwrap_or(0);
         top.saturating_add(self.margin())
             .saturating_add(into)
             .clamp(0, self.end())
@@ -518,8 +571,8 @@ impl Page {
 
     fn go_to(&mut self, position: i64) {
         let y = position.clamp(0, self.end()) - self.margin();
-        let leaf = self.tops.leaf_at(y);
-        self.place = (leaf, y - self.tops.start(leaf).unwrap_or(0));
+        let leaf = self.shown.tops.leaf_at(y);
+        self.shown.place = (leaf, y - self.shown.tops.start(leaf).unwrap_or(0));
     }
 
     /// The place as it is kept over a change of size.
@@ -528,9 +581,9 @@ impl Page {
             return None;
         }
         let y = self.position() - self.margin();
-        let leaf = self.tops.leaf_at(y);
-        let into = y - self.tops.start(leaf)?;
-        let height = self.heights.get(leaf).copied().unwrap_or(1).max(1);
+        let leaf = self.shown.tops.leaf_at(y);
+        let into = y - self.shown.tops.start(leaf)?;
+        let height = self.shown.heights.get(leaf).copied().unwrap_or(1).max(1);
         Some((
             leaf,
             units::px_to_f64(into.max(0)) / units::px_to_f64(height),
@@ -538,16 +591,17 @@ impl Page {
     }
 
     fn go_to_spot(&mut self, spot: Spot) {
-        self.place = spot.map_or((0, i64::MIN), |(leaf, share)| {
-            let height = self.heights.get(leaf).copied().unwrap_or(0);
+        self.shown.place = spot.map_or((0, i64::MIN), |(leaf, share)| {
+            let height = self.shown.heights.get(leaf).copied().unwrap_or(0);
             (leaf, units::round_px(units::px_to_f64(height) * share))
         });
     }
 
     /// Whether a leaf is shown: all details it is in are open.
     fn is_shown(&self, leaf: usize) -> bool {
-        let is_open = |id: &DetailsId| self.open.get(id.index()).copied().unwrap_or(true);
-        self.document
+        let is_open = |id: &DetailsId| self.shown.open.get(id.index()).copied().unwrap_or(true);
+        self.shown
+            .document
             .paints
             .get(leaf)
             .is_some_and(|paint| paint.details.iter().all(is_open))
@@ -557,20 +611,20 @@ impl Page {
     fn in_sight(&self) -> Vec<usize> {
         let top = self.position() - self.margin();
         let bottom = top + i64::from(self.view.h());
-        let leaves = self.tops.between(top, bottom);
+        let leaves = self.shown.tops.between(top, bottom);
         leaves.filter(|&leaf| self.is_shown(leaf)).collect()
     }
 
     fn sight_is_laid(&self) -> bool {
         self.in_sight()
             .iter()
-            .all(|leaf| self.near.contains_key(leaf))
+            .all(|leaf| self.shown.near.contains_key(leaf))
     }
 
     /// Works out where the leaves start, from their heights and which of them are shown.
     fn stack(&mut self) {
-        let heights = self.heights.iter().enumerate();
-        self.tops = Tops::new(heights.map(
+        let heights = self.shown.heights.iter().enumerate();
+        self.shown.tops = Tops::new(heights.map(
             |(leaf, &height)| {
                 if self.is_shown(leaf) { height } else { 0 }
             },
@@ -581,40 +635,40 @@ impl Page {
 
     /// Lays out one leaf, unless it is already. Returns whether its height is another than was thought.
     fn lay_leaf(&mut self, leaf: usize, look: Look, text: &mut Measure<'_>) -> bool {
-        let Some(paint) = self.document.paints.get(leaf) else {
+        let Some(paint) = self.shown.document.paints.get(leaf) else {
             return false;
         };
-        if self.near.contains_key(&leaf) {
+        if self.shown.near.contains_key(&leaf) {
             return false;
         }
         let tokens = paint.code.map(|code| {
-            let table = self.highlighting.table();
+            let table = self.shown.highlighting.table();
             table.attrs(code, paint.text.len())
         });
         let mut tokens = tokens.unwrap_or_default();
         tokens.extend(self.marks_in(leaf));
         let table = self.marked_table(leaf);
-        let gallery = &self.gallery;
+        let gallery = &self.shown.gallery;
         let now = Now {
             open: paint
                 .summary_of
-                .is_none_or(|id| self.open.get(id.index()).copied().unwrap_or(true)),
+                .is_none_or(|id| self.shown.open.get(id.index()).copied().unwrap_or(true)),
             tokens,
             failed: &|image| matches!(gallery.state(image), Some(ImageState::Failed(_))),
         };
         let mut typeset = |rich: &_, room| text.lay_out(rich, room);
-        let laid = self.document.lay(
+        let laid = self.shown.document.lay(
             table.as_ref().unwrap_or(paint),
             look,
             &now,
-            &mut self.columns,
+            &mut self.shown.columns,
             &mut typeset,
         );
         self.counts.laid_in_view += 1;
         self.counts.bytes_in_view += paint.text.len();
         let height = laid.height;
-        self.near.insert(leaf, laid);
-        let known = self.heights.get_mut(leaf);
+        self.shown.near.insert(leaf, laid);
+        let known = self.shown.heights.get_mut(leaf);
         known.is_some_and(|known| std::mem::replace(known, height) != height)
     }
 
@@ -630,34 +684,36 @@ impl Page {
                 self.stack();
             }
         }
-        if self.near.len() > KEPT {
+        if self.shown.near.len() > KEPT {
             let sight = self.in_sight();
             let first = sight.first().copied().unwrap_or(0).saturating_sub(NEAR);
             let last = sight.last().copied().unwrap_or(0).saturating_add(NEAR);
-            self.near.retain(|leaf, _| (first..=last).contains(leaf));
+            self.shown
+                .near
+                .retain(|leaf, _| (first..=last).contains(leaf));
         }
     }
 
     /// Lays out all of a document of a few pages at once: no thread is worth it.
     fn lay_all(&mut self, look: Look, text: &mut Measure<'_>) {
-        for leaf in 0..self.document.paints.len() {
+        for leaf in 0..self.shown.document.paints.len() {
             self.lay_leaf(leaf, look, text);
         }
         self.stack();
-        self.exact = true;
+        self.shown.exact = true;
     }
 
     /// Starts over for a new width, new fonts or another size of text.
     fn start(&mut self, look: Look) {
-        self.epoch += 1;
+        self.next_epoch();
         self.look = Some(look);
-        self.exact = false;
-        self.columns.clear();
-        self.near.clear();
-        self.dirty.clear();
-        let paints = self.document.paints.iter();
+        self.shown.exact = false;
+        self.shown.columns.clear();
+        self.shown.near.clear();
+        self.shown.dirty.clear();
+        let paints = self.shown.document.paints.iter();
         let estimates = paints.map(|paint| look.metrics.estimate(paint, look.width));
-        self.heights = estimates.collect();
+        self.shown.heights = estimates.collect();
         self.stack();
     }
 
@@ -675,7 +731,9 @@ impl Page {
         }
         self.reveal_match(look, text);
         self.lay_sight(look, text);
-        if self.length() > SURELY_LONGER * i64::from(self.view.h()) {
+        // Closed details are work too, though they have no height.
+        let is_long = self.length() > SURELY_LONGER * i64::from(self.view.h());
+        if is_long || self.shown.bytes > AT_ONCE {
             self.lay_rest(look, text.typefaces());
         } else {
             self.lay_all(look, text);
@@ -684,9 +742,9 @@ impl Page {
 
     /// Lays out what is missing: come into sight, or changed by an image.
     fn catch_up(&mut self, look: Look, text: &mut Measure<'_>) {
-        let dirty = std::mem::take(&mut self.dirty);
+        let dirty = std::mem::take(&mut self.shown.dirty);
         if dirty.len() > FEW {
-            self.exact = false;
+            self.shown.exact = false;
             self.lay_rest(look, text.typefaces());
         } else {
             let mut moved = false;
@@ -701,14 +759,23 @@ impl Page {
         self.lay_sight(look, text);
     }
 
+    /// Makes the layouts that threads are at out of date, and numbers the next.
+    fn next_epoch(&self) -> u64 {
+        self.epoch.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
     /// Has threads lay out every leaf, and the result sent to `update`.
     fn lay_rest(&mut self, look: Look, typefaces: Typefaces) {
-        self.epoch += 1;
-        let (document, proxy) = (Arc::clone(&self.document), self.proxy.clone());
-        let (epoch, images) = (self.epoch, document.images.version());
+        let epoch = self.next_epoch();
+        let (document, proxy) = (Arc::clone(&self.shown.document), self.proxy.clone());
+        let (newest, images) = (Arc::clone(&self.epoch), document.images.version());
         drop(thread::spawn(move || {
             let started = Instant::now();
-            let heights = Arc::new(document.heights(look, &typefaces));
+            let is_wanted = || newest.load(Ordering::Relaxed) == epoch;
+            let heights = Arc::new(document.heights(look, &typefaces, &is_wanted));
+            if !is_wanted() {
+                return;
+            }
             let took = started.elapsed();
             let sent = proxy.send(Message::AllLaid(AllLaid {
                 epoch,
@@ -724,19 +791,27 @@ impl Page {
     /// Takes what the threads made.
     pub(crate) fn take(&mut self, laid: &AllLaid) -> Response<Message> {
         // An answer to a width that is no more, or from a thread that failed.
-        if laid.epoch != self.epoch || laid.heights.len() != self.document.paints.len() {
+        if laid.epoch != self.epoch.load(Ordering::Relaxed)
+            || laid.heights.len() != self.shown.document.paints.len()
+        {
             return Response::none();
         }
         self.counts.mismatches = self
+            .shown
             .near
             .iter()
             .filter(|(leaf, own)| laid.heights.get(**leaf) != Some(&own.height))
             .count();
-        self.heights.clone_from(&laid.heights);
-        self.exact = true;
+        self.shown.heights.clone_from(&laid.heights);
+        self.shown.exact = true;
         // Images that arrived while the threads were at it: some were laid out as boxes.
-        let ids = self.document.paints.iter().flat_map(|paint| &paint.images);
-        let late = ids.filter(|&&id| self.document.images.arrived(&[id]) > laid.images);
+        let ids = self
+            .shown
+            .document
+            .paints
+            .iter()
+            .flat_map(|paint| &paint.images);
+        let late = ids.filter(|&&id| self.shown.document.images.arrived(&[id]) > laid.images);
         let late: Vec<ImageId> = late.copied().collect();
         self.lay_again(&late);
         self.stack();
@@ -748,20 +823,23 @@ impl Page {
     /// measured from, all of the table.
     fn lay_again(&mut self, images: &[ImageId]) {
         for &image in images {
-            for &leaf in self.gallery.paints_of(image) {
-                self.dirty.insert(leaf);
-                let paint = self.document.paints.get(leaf);
+            for &leaf in self.shown.gallery.paints_of(image) {
+                self.shown.dirty.insert(leaf);
+                let paint = self.shown.document.paints.get(leaf);
                 let table = paint.and_then(|paint| paint.table.as_ref());
                 if let Some(sample) = table.map(|table| &table.columns)
                     && sample.images.contains(&image)
                 {
-                    self.columns.remove(&sample.table);
-                    self.dirty
-                        .extend(self.tables.get(&sample.table).into_iter().flatten());
+                    self.shown.columns.remove(&sample.table);
+                    self.shown
+                        .dirty
+                        .extend(self.shown.tables.get(&sample.table).into_iter().flatten());
                 }
             }
         }
-        self.near.retain(|leaf, _| !self.dirty.contains(leaf));
+        self.shown
+            .near
+            .retain(|leaf, _| !self.shown.dirty.contains(leaf));
     }
 
     // After a frame.
@@ -769,17 +847,17 @@ impl Page {
     /// A frame was sent: asks for the colours and, once the view is still, the images of what it shows.
     pub(crate) fn after_frame(&mut self) -> Response<Message> {
         let position = self.position();
-        let is_first = self.framed_at.is_none();
-        let has_moved = self.framed_at.replace(position) != Some(position);
+        let is_first = self.shown.framed_at.is_none();
+        let has_moved = self.shown.framed_at.replace(position) != Some(position);
         if self.opened.color_all {
-            self.highlighting.want_all();
+            self.shown.highlighting.want_all();
         }
         for leaf in self.in_sight() {
-            if let Some(paint) = self.document.paints.get(leaf) {
-                self.highlighting.want(paint);
+            if let Some(paint) = self.shown.document.paints.get(leaf) {
+                self.shown.highlighting.want(paint);
             }
         }
-        self.highlighting.dispatch();
+        self.shown.highlighting.dispatch();
         if is_first || !has_moved {
             let response = self.load_images();
             return match self.opened.anchor.take() {
@@ -794,19 +872,29 @@ impl Page {
     fn load_images(&mut self) -> Response<Message> {
         let sight = self.in_sight();
         for leaf in &sight {
-            if let Some(paint) = self.document.paints.get(*leaf) {
-                self.gallery.want(paint);
+            if let Some(paint) = self.shown.document.paints.get(*leaf) {
+                self.shown.gallery.want(paint);
             }
         }
-        self.gallery.dispatch(Instant::now());
+        self.shown.gallery.dispatch(Instant::now());
         let kept: BTreeSet<ImageId> = sight
             .iter()
-            .filter_map(|leaf| self.document.paints.get(*leaf))
+            .filter_map(|leaf| self.shown.document.paints.get(*leaf))
             .flat_map(|paint| paint.images.iter().copied())
             .collect();
-        self.gallery
+        self.shown
+            .gallery
             .trim(PICTURE_BUDGET, &|image| kept.contains(&image));
-        self.made.retain(|image, _| kept.contains(image));
+        // Those scrolled past stay while there is room: they would show a box again.
+        let size_of = |making: &Making| {
+            making
+                .image
+                .as_ref()
+                .map_or(0, |image| image.pixels().len() * 4)
+        };
+        if self.shown.made.values().map(size_of).sum::<usize>() > MADE_BUDGET {
+            self.shown.made.retain(|image, _| kept.contains(image));
+        }
         self.make_pictures(&sight);
         self.collect_soon(Response::none())
     }
@@ -815,38 +903,44 @@ impl Page {
     fn make_pictures(&mut self, sight: &[usize]) {
         let placed = sight
             .iter()
-            .filter_map(|leaf| self.near.get(leaf))
+            .filter_map(|leaf| self.shown.near.get(leaf))
             .flat_map(|laid| &laid.images);
         for &Placed { id, room, .. } in placed {
             let size = room.size();
-            let Some(ImageState::Ready(picture)) = self.gallery.state(id) else {
+            let Some(ImageState::Ready(picture)) = self.shown.gallery.state(id) else {
                 continue;
             };
-            let has_made = self.made.get(&id).is_some_and(|(made, _)| *made == size);
-            if picture.at(size).is_none() && !has_made {
-                self.made.insert(id, (size, None));
-                self.maker.ask(&self.proxy, id, picture.clone(), size);
+            let asked = self.shown.made.get(&id);
+            if picture.at(size).is_some() || asked.is_some_and(|making| making.size == size) {
+                continue;
             }
+            // Until it is made, the one of another size is better than a box.
+            let image = self.shown.made.remove(&id).and_then(|making| making.image);
+            let failed = !self.maker.ask(&self.proxy, id, picture.clone(), size);
+            let making = Making {
+                size,
+                image,
+                failed,
+            };
+            self.shown.made.insert(id, making);
         }
     }
 
     /// A picture was made in the size it is drawn at.
     pub(crate) fn take_picture(&mut self, made: Made) -> Response<Message> {
-        match (self.made.get_mut(&made.id), made.image) {
-            (Some((size, image)), Some(new)) if *size == made.size => {
-                *image = Some(new);
-                Response::none().redraw()
-            }
-            (Some((size, _)), None) if *size == made.size => {
-                self.made.remove(&made.id);
-                Response::none()
-            }
-            _ => Response::none(),
+        let Some(making) = self.shown.made.get_mut(&made.id) else {
+            return Response::none();
+        };
+        if making.size != made.size {
+            return Response::none();
         }
+        making.failed = made.image.is_none();
+        making.image = made.image;
+        Response::none().redraw()
     }
 
     fn collect_soon(&mut self, response: Response<Message>) -> Response<Message> {
-        if self.collecting || !(self.gallery.busy() || self.highlighting.busy()) {
+        if self.collecting || !(self.shown.gallery.busy() || self.shown.highlighting.busy()) {
             return response;
         }
         self.collecting = true;
@@ -857,14 +951,14 @@ impl Page {
     fn collect(&mut self) -> Response<Message> {
         self.collecting = false;
         let mut response = Response::none();
-        let arrived = self.gallery.collect(Instant::now());
+        let arrived = self.shown.gallery.collect(Instant::now());
         if !arrived.is_empty() {
             self.lay_again(&arrived);
             response = response.layout();
         }
         let mut colored = false;
-        for leaf in self.highlighting.collect() {
-            colored |= self.near.remove(&leaf).is_some();
+        for leaf in self.shown.highlighting.collect() {
+            colored |= self.shown.near.remove(&leaf).is_some();
         }
         if colored {
             response = response.layout();
@@ -895,9 +989,9 @@ impl Page {
     pub(crate) fn travel(&mut self, back: bool) -> Response<Message> {
         let here = self.here();
         let to = if back {
-            self.history.back(here)
+            self.shown.history.back(here)
         } else {
-            self.history.forward(here)
+            self.shown.history.forward(here)
         };
         let Some(to) = to else {
             return Response::none();
@@ -955,15 +1049,7 @@ impl Page {
                 return self.select_all();
             }
         }
-        let Some(action) = known(key).and_then(|key| {
-            let held = navigation::Modifiers {
-                control: held.ctrl,
-                shift: held.shift,
-                alt: held.alt,
-                desktop: held.logo,
-            };
-            navigation::action(key, held)
-        }) else {
+        let Some(action) = action(key, held) else {
             return Response::unused();
         };
         match action {
@@ -997,8 +1083,9 @@ impl Page {
             return Some(Hit::Copy(block));
         }
         let (leaf, local) = self.leaf_under(at)?;
-        let paint = self.document.paints.get(leaf)?;
+        let paint = self.shown.document.paints.get(leaf)?;
         let link = self
+            .shown
             .near
             .get(&leaf)
             .and_then(|laid| laid.link_at(paint, local));
@@ -1018,7 +1105,7 @@ impl Page {
 
     fn follow(&mut self, target: Target) -> Response<Message> {
         match target {
-            Target::Leaf(leaf) => match first_paint_of(&self.document.paints, leaf.index()) {
+            Target::Leaf(leaf) => match first_paint_of(&self.shown.document.paints, leaf.index()) {
                 Some(paint) => self.reveal(paint),
                 None => Response::none(),
             },
@@ -1052,8 +1139,8 @@ impl Page {
 
     /// The paint that a heading's or anchor's name leads to.
     fn anchor(&self, name: &str) -> Option<usize> {
-        let leaf = self.anchors.get(anchor_name(name))?;
-        first_paint_of(&self.document.paints, leaf.index())
+        let leaf = self.shown.anchors.get(anchor_name(name))?;
+        first_paint_of(&self.shown.document.paints, leaf.index())
     }
 
     fn go_to_anchor(&mut self, name: &str) -> Response<Message> {
@@ -1066,10 +1153,10 @@ impl Page {
     /// Shows a paint at the top of the view, and remembers where that was.
     fn reveal(&mut self, paint: usize) -> Response<Message> {
         let here = self.here();
-        self.history.jumped(here);
+        self.shown.history.jumped(here);
         let opened = self.open_around(paint);
         let before = self.position();
-        self.place = (paint, 0);
+        self.shown.place = (paint, 0);
         if opened {
             Response::none().layout()
         } else {
@@ -1079,11 +1166,11 @@ impl Page {
 
     /// Opens the details around a paint. Returns whether any was closed.
     fn open_around(&mut self, paint: usize) -> bool {
-        let around = self.document.paints.get(paint);
+        let around = self.shown.document.paints.get(paint);
         let around = around.map(|paint| paint.details.clone());
         let mut opened = false;
         for details in around.unwrap_or_default() {
-            if self.open.get(details.index()) == Some(&false) {
+            if self.shown.open.get(details.index()) == Some(&false) {
                 self.turn(details);
                 opened = true;
             }
@@ -1093,13 +1180,13 @@ impl Page {
 
     /// Opens details or closes them, and works out where that leaves everything.
     fn turn(&mut self, details: DetailsId) {
-        let Some(open) = self.open.get_mut(details.index()) else {
+        let Some(open) = self.shown.open.get_mut(details.index()) else {
             return;
         };
         *open = !*open;
         // Its triangle turns.
-        let paints = &self.document.paints;
-        self.near.retain(|&leaf, _| {
+        let paints = &self.shown.document.paints;
+        self.shown.near.retain(|&leaf, _| {
             let paint = paints.get(leaf);
             paint.is_some_and(|paint| paint.summary_of != Some(details))
         });
@@ -1111,9 +1198,11 @@ impl Page {
     fn toggle(&mut self, details: DetailsId) -> Response<Message> {
         self.turn(details);
         // The leaf at the top went away with the rest: from the last one before it that is shown.
-        let shown = (0..=self.place.0).rev().find(|&leaf| self.is_shown(leaf));
-        if let Some(leaf) = shown.filter(|&leaf| leaf != self.place.0) {
-            self.place = (leaf, 0);
+        let shown = (0..=self.shown.place.0)
+            .rev()
+            .find(|&leaf| self.is_shown(leaf));
+        if let Some(leaf) = shown.filter(|&leaf| leaf != self.shown.place.0) {
+            self.shown.place = (leaf, 0);
         }
         Response::none().layout()
     }
@@ -1127,13 +1216,13 @@ impl Page {
 
     fn with_notice(&mut self, response: Response<Message>, notice: String) -> Response<Message> {
         crate::output::report_error(&notice);
-        self.notice = Some(notice);
+        self.shown.notice = Some(notice);
         self.counts.notices += 1;
         response.redraw().timer(NOTICE, NOTICE_FOR)
     }
 
     fn paint_notice(&self, look: Look, painter: &mut Painter<'_>) {
-        let Some(notice) = &self.notice else {
+        let Some(notice) = &self.shown.notice else {
             return;
         };
         let (view, pad) = (self.view, px(look.metrics.px(0.6)));
@@ -1152,13 +1241,10 @@ impl Page {
     fn paint_image(&self, placed: &Placed, at: Point, colors: Colors, painter: &mut Painter<'_>) {
         let room = placed.room.moved(at.x, at.y);
         let corner = Point::new(room.x(), room.y());
-        if let Some(ImageState::Ready(picture)) = self.gallery.state(placed.id) {
-            let made = || {
-                let (size, image) = self.made.get(&placed.id)?;
-                image.as_ref().filter(|_| *size == room.size())
-            };
+        if let Some(ImageState::Ready(picture)) = self.shown.gallery.state(placed.id) {
+            let made = || self.shown.made.get(&placed.id)?.image.as_ref();
             if let Some(image) = picture.at(room.size()).or_else(made) {
-                painter.image(corner, image);
+                painter.clipped(room, |painter| painter.image(corner, image));
                 return;
             }
         }
@@ -1181,6 +1267,17 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+/// What a key does, by the rules both programs have.
+pub(crate) fn action(key: Key, held: Modifiers) -> Option<Action> {
+    let held = navigation::Modifiers {
+        control: held.ctrl,
+        shift: held.shift,
+        alt: held.alt,
+        desktop: held.logo,
+    };
+    navigation::action(known(key)?, held)
 }
 
 fn known(key: Key) -> Option<navigation::Key> {
@@ -1239,33 +1336,50 @@ impl View<Message> for Page {
         if self.opened.path.is_none() {
             self.lay_welcome(look, text);
         }
-        if self.look.is_none() {
+        let first = self.halfway.take();
+        if self.shown.laid_for.is_none() && first.is_none() {
+            // Estimates, to know whether a scrollbar will come.
             self.view = cx.size;
             self.start(look);
         }
-        // Called first with all the room, and again with less if there is a scrollbar. If one is
-        // certain, the first layout would be thrown away.
-        let long = self.length() > SURELY_LONGER * i64::from(cx.size.h());
-        self.awaits_bar = long && !self.awaits_bar;
-        if self.awaits_bar {
-            self.view = cx.size;
-            return Response::none();
+        if let Some(width) = first {
+            self.bar = width - cx.size.w();
+        } else {
+            // A first layout that a second is certain to follow would be thrown away: when the page is
+            // far too high, or was laid out beside the scrollbar and still is too high.
+            let beside = (
+                look.width - i64::from(self.bar),
+                text.generation(),
+                self.opened.zoom.to_bits(),
+            );
+            let height = i64::from(cx.size.h());
+            let is_certain = self.length() > SURELY_LONGER * height
+                || (self.shown.laid_for == Some(beside) && self.length() > height);
+            if is_certain {
+                self.view = cx.size;
+                self.halfway = Some(cx.size.w());
+                return Response::none();
+            }
         }
         let content = (look.width, text.generation(), self.opened.zoom.to_bits());
-        if self.laid_for == Some(content) {
+        if self.shown.laid_for == Some(content) {
             self.view = cx.size;
             self.look = Some(look);
             self.catch_up(look, text);
         } else {
             // Where the view is, before the sizes change; at the start it is where it was put.
-            let spot = match (self.spot.take(), self.laid_for) {
+            let spot = match (self.shown.spot.take(), self.shown.laid_for) {
                 (Some(spot), _) => Some(spot),
                 (None, Some(_)) => Some(self.here()),
                 (None, None) => None,
             };
             self.view = cx.size;
-            self.laid_for = Some(content);
+            self.shown.laid_for = Some(content);
             self.lay_anew(look, spot, text);
+        }
+        // What the toolkit asks of `scroll` next, to decide about the second call.
+        if first.is_none() && self.length() > i64::from(self.view.h()) {
+            self.halfway = Some(cx.size.w());
         }
         Response::none().redraw()
     }
@@ -1308,6 +1422,9 @@ impl View<Message> for Page {
                 Got::Data { bytes, .. } => outside::dropped_files(&bytes),
                 Got::Formats(_) | Got::Nothing => Vec::new(),
             };
+            if files.is_empty() {
+                return Message::Told("nothing was dropped that can be opened here".to_owned());
+            }
             Message::Open(files)
         })
     }
@@ -1333,7 +1450,7 @@ impl View<Message> for Page {
                 held,
                 count,
             } => {
-                self.pressed = self.hit(at).filter(|_| count == 1 && !held.shift);
+                self.shown.pressed = self.hit(at).filter(|_| count == 1 && !held.shift);
                 self.press_text(at, held, count)
             }
             ViewEvent::Pressed {
@@ -1349,7 +1466,7 @@ impl View<Message> for Page {
                 at,
                 button: MouseButton::Left,
             } => {
-                let pressed = self.pressed.take();
+                let pressed = self.shown.pressed.take();
                 if pressed.is_some() && pressed == self.hit(at) {
                     self.cancel_drag();
                     self.click(at).stop_timer(SCROLL)
@@ -1358,7 +1475,7 @@ impl View<Message> for Page {
                 }
             }
             ViewEvent::Cancelled => {
-                self.pressed = None;
+                self.shown.pressed = None;
                 self.cancel_drag();
                 Response::none()
             }
@@ -1368,11 +1485,11 @@ impl View<Message> for Page {
             ViewEvent::Hover(at) => self.hover(at),
             ViewEvent::Timer(SCROLL) => self.drag_on(cx),
             ViewEvent::Timer(COPIED) => {
-                self.copied = None;
+                self.shown.copied = None;
                 Response::none().redraw()
             }
             ViewEvent::Timer(NOTICE) => {
-                self.notice = None;
+                self.shown.notice = None;
                 Response::none().redraw()
             }
             ViewEvent::Pressed { .. }
@@ -1392,7 +1509,9 @@ impl View<Message> for Page {
         let left = px(self.margin());
         let above = self.margin() - self.position();
         for leaf in self.in_sight() {
-            let (Some(start), Some(laid)) = (self.tops.start(leaf), self.near.get(&leaf)) else {
+            let (Some(start), Some(laid)) =
+                (self.shown.tops.start(leaf), self.shown.near.get(&leaf))
+            else {
                 continue;
             };
             let top = start + above;

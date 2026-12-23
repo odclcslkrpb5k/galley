@@ -97,9 +97,24 @@ impl Text {
     }
 }
 
+/// A point moved by another. A document can make a leaf higher than an `i32` holds (images in a
+/// table's cell): it saturates, and never overflows.
+pub(crate) fn moved(point: Point, by: Point) -> Point {
+    Point::new(point.x.saturating_add(by.x), point.y.saturating_add(by.y))
+}
+
+/// A point as seen from another.
+pub(crate) fn seen_from(point: Point, origin: Point) -> Point {
+    Point::new(
+        point.x.saturating_sub(origin.x),
+        point.y.saturating_sub(origin.y),
+    )
+}
+
 /// How far a number is from a stretch of them.
 fn outside(at: i32, from: i32, length: i32) -> i32 {
-    (from - at).max(at - (from + length)).max(0)
+    let after = at.saturating_sub(from.saturating_add(length));
+    from.saturating_sub(at).max(after).max(0)
 }
 
 impl Laid {
@@ -127,14 +142,14 @@ impl Laid {
                 outside(at.x, text.at.x, size.w()),
             )
         })?;
-        let local = Point::new(at.x - text.at.x, at.y - text.at.y);
+        let local = seen_from(at, text.at);
         Some((cell, text.layout.nearest(local)))
     }
 
     /// The link at a point.
     pub(crate) fn link_at<'p>(&'p self, paint: &'p LeafPaint, at: Point) -> Option<&'p Target> {
         self.texts.iter().find_map(|text| {
-            let local = Point::new(at.x - text.at.x, at.y - text.at.y);
+            let local = seen_from(at, text.at);
             let spans = match &text.links {
                 Links::None => return None,
                 Links::Body => &paint.links,
@@ -486,15 +501,33 @@ impl Setup<'_> {
                 AttrKind::AlertTitle(kind) => &[Mark::Color(colors.alert(kind))],
                 AttrKind::Token(class) => &[Mark::Color(colors.token(class))],
                 AttrKind::Found => &[Mark::Behind(colors.found(false))],
-                AttrKind::FoundCurrent => &[
-                    Mark::Behind(colors.found(true)),
-                    Mark::Color(Color::rgb(0, 0, 0)),
-                ],
+                AttrKind::FoundCurrent => &[Mark::Behind(colors.found(true))],
             };
             for &mark in marks {
                 rich = rich.mark(bytes.clone(), mark);
             }
         }
         rich
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arithmetic_on_places_stops_at_the_ends() {
+        let (high, low) = (Point::new(5, i32::MAX), Point::new(-7, i32::MIN));
+        assert_eq!(moved(Point::new(1, 2), Point::new(3, 5)), Point::new(4, 7));
+        assert_eq!(moved(high, high), Point::new(10, i32::MAX));
+        assert_eq!(
+            seen_from(Point::new(9, 7), Point::new(3, 5)),
+            Point::new(6, 2)
+        );
+        assert_eq!(seen_from(low, high), Point::new(-12, i32::MIN));
+        // Before, in, at the end of, and after a stretch from 10 on, 5 long.
+        assert_eq!([4, 12, 15, 18].map(|at| outside(at, 10, 5)), [6, 0, 0, 3]);
+        assert_eq!(outside(i32::MIN, i32::MAX, i32::MAX), i32::MAX);
+        assert_eq!(outside(0, i32::MIN, 5), i32::MAX - 4);
     }
 }

@@ -155,9 +155,17 @@ pub fn display_size(
             (width.unwrap_or(pw), height.unwrap_or(ph))
         }
     };
-    fit(width.max(1), height.max(1), max_width)
+    // A side that follows from proportions can be millions of pixels: more than any page, and enough
+    // of them in one cell are more than an `i32`.
+    fit(
+        width.clamp(1, MAX_SHOWN_SIDE),
+        height.clamp(1, MAX_SHOWN_SIDE),
+        max_width,
+    )
 }
 
+/// The longest side an image is drawn with.
+const MAX_SHOWN_SIDE: i64 = 65_536;
 /// Images are decoded no larger than this on their longer side (wider than any view).
 pub const MAX_SIDE: i64 = 2048;
 /// Most pixels a raster image may declare: more is not decoded (a decompression bomb).
@@ -278,6 +286,15 @@ pub(crate) mod tests {
             display_size(&info(None, None), Some((400, 100)), None, METRICS),
             (400, 100)
         );
+    }
+
+    #[test]
+    fn no_side_that_follows_from_proportions_is_longer_than_any_page() {
+        let thin = Some((1, 32_767));
+        let (wide, tall) = (info(Some(800), None), info(None, Some(800)));
+        assert_eq!(display_size(&wide, thin, None, METRICS), (800, 65_536));
+        let flat = Some((32_767, 1));
+        assert_eq!(display_size(&tall, flat, None, METRICS), (65_536, 800));
     }
 
     #[test]

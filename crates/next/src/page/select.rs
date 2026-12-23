@@ -1,7 +1,6 @@
 //! Selecting text with the mouse, and copying it. A selection is two places in the text and nothing
 //! else, so it stays where it is when the page is scrolled, zoomed or laid out again.
 
-use std::ops::Range;
 use std::time::Duration;
 
 use galley_view::copying::{self, Place};
@@ -10,7 +9,7 @@ use paranoid_ui::{Context, Image, Modifiers, Painter, Point, Rect, Response, Siz
 use super::{Page, SCROLL};
 use crate::Message;
 use crate::colors::Colors;
-use crate::typeset::Laid;
+use crate::typeset::{Laid, moved};
 
 /// While the pointer is held above or below the view, it scrolls this often.
 const SCROLL_EVERY: Duration = Duration::from_millis(16);
@@ -33,6 +32,8 @@ pub(super) struct Dragging {
 pub(super) struct Selecting {
     selected: Option<(Place, Place)>,
     dragging: Option<Dragging>,
+    /// What was last pressed on without Shift: a click with it selects from there.
+    anchor: Option<(Place, Place)>,
 }
 
 /// The picture that tints selected text: painted over it, so that it also shows on code's
@@ -52,13 +53,13 @@ impl Page {
         let y = i64::from(at.y.clamp(0, self.view.h() - 1)) + self.position() - self.margin();
         let sight = self.in_sight();
         let (first, last) = (*sight.first()?, *sight.last()?);
-        let mut leaf = self.tops.leaf_at(y).clamp(first, last);
+        let mut leaf = self.shown.tops.leaf_at(y).clamp(first, last);
         // A closed leaf has no text to point at: the one before it has.
-        while leaf > first && !self.near.contains_key(&leaf) {
+        while leaf > first && !self.shown.near.contains_key(&leaf) {
             leaf -= 1;
         }
-        let laid = self.near.get(&leaf)?;
-        let top = self.tops.start(leaf)?;
+        let laid = self.shown.near.get(&leaf)?;
+        let top = self.shown.tops.start(leaf)?;
         let local = Point::new(
             at.x - crate::typeset::px(self.margin()),
             crate::typeset::px(y - top),
@@ -74,6 +75,7 @@ impl Page {
     /// What a press selects around a place: nothing yet, a word, or all of the text it is in.
     fn around(&self, place: Place, count: u8) -> (Place, Place) {
         let text = self
+            .shown
             .near
             .get(&place.paint)
             .and_then(|laid| laid.text_in(place.cell));
@@ -103,16 +105,18 @@ impl Page {
         let Some(place) = self.place_at(at) else {
             return Response::none();
         };
-        let before = self.selecting.selected;
-        let first = match before {
-            // Shift goes on from the end that is further away.
-            Some((from, to)) if held.shift => {
-                let other = if place < from { to } else { from };
-                (other, other)
-            }
-            _ => self.around(place, count),
-        };
-        self.selecting.dragging = Some(Dragging {
+        let before = self.shown.selecting.selected;
+        // Shift goes on from what was last pressed on without it.
+        let anchor = self
+            .shown
+            .selecting
+            .anchor
+            .or(before.map(|(from, _)| (from, from)));
+        let first = anchor
+            .filter(|_| held.shift)
+            .unwrap_or_else(|| self.around(place, count));
+        self.shown.selecting.anchor = Some(first);
+        self.shown.selecting.dragging = Some(Dragging {
             at,
             first,
             count: if held.shift { 1 } else { count },
@@ -122,7 +126,7 @@ impl Page {
         } else {
             first
         });
-        if before.is_some() || self.selecting.selected.is_some() {
+        if before.is_some() || self.shown.selecting.selected.is_some() {
             Response::none().redraw()
         } else {
             Response::none()
@@ -130,30 +134,35 @@ impl Page {
     }
 
     fn select(&mut self, (from, to): (Place, Place)) {
-        self.selecting.selected = (from < to).then_some((from, to));
+        self.shown.selecting.selected = (from < to).then_some((from, to));
     }
 
     /// The pointer moved with the button down.
     pub(super) fn drag_text(&mut self, cx: &Context<'_>, at: Point) -> Response<Message> {
-        let Some(dragging) = &self.selecting.dragging else {
+        let Some(dragging) = &self.shown.selecting.dragging else {
             return Response::none();
         };
         let (from, first, count) = (dragging.at, dragging.first, dragging.count);
-        if self.pressed.is_some() {
+        if self.shown.pressed.is_some() {
             // A click on a link whose hand trembles stays one.
             let (x, y) = ((at.x - from.x).abs(), (at.y - from.y).abs());
             if x.max(y) <= cx.drag_threshold {
                 return Response::none();
             }
-            self.pressed = None;
+            self.shown.pressed = None;
         }
         let Some(place) = self.place_at(at) else {
             return Response::none();
         };
         let (from, to) = self.around(place, count);
         let (from, to) = (from.min(first.0), to.max(first.1));
+        let before = self.shown.selecting.selected;
         self.select((from, to));
-        let response = Response::none().redraw();
+        let response = if self.shown.selecting.selected == before {
+            Response::none()
+        } else {
+            Response::none().redraw()
+        };
         if (0..self.view.h()).contains(&at.y) {
             response.stop_timer(SCROLL)
         } else {
@@ -163,7 +172,10 @@ impl Page {
 
     /// The pointer is still held above or below the view.
     pub(super) fn drag_on(&mut self, cx: &Context<'_>) -> Response<Message> {
-        let Some(at) = cx.pointer.filter(|_| self.selecting.dragging.is_some()) else {
+        let Some(at) = cx
+            .pointer
+            .filter(|_| self.shown.selecting.dragging.is_some())
+        else {
             return Response::none();
         };
         let beyond = at.y - at.y.clamp(0, self.view.h() - 1);
@@ -173,12 +185,13 @@ impl Page {
         // The further away, the faster. It is laid out before the next step.
         let step = beyond.signum() * (beyond.abs().min(120) + 1) / 2;
         self.go_to(self.position() + i64::from(step));
-        self.drag_text(cx, at).layout()
+        // Whatever that selects: the leaf come into sight may not be laid out yet.
+        self.drag_text(cx, at).layout().timer(SCROLL, SCROLL_EVERY)
     }
 
     /// The button came up. What is selected can be pasted with the middle button.
     pub(super) fn release_text(&mut self) -> Response<Message> {
-        if self.selecting.dragging.take().is_none() {
+        if self.shown.selecting.dragging.take().is_none() {
             return Response::none();
         }
         let response = Response::none().stop_timer(SCROLL);
@@ -189,16 +202,12 @@ impl Page {
     }
 
     pub(super) fn cancel_drag(&mut self) {
-        self.selecting.dragging = None;
-    }
-
-    pub(super) fn forget_selection(&mut self) {
-        self.selecting = Selecting::default();
+        self.shown.selecting.dragging = None;
     }
 
     /// Takes the selection away. Returns whether there was one.
     pub(crate) fn unselect(&mut self) -> bool {
-        self.selecting.selected.take().is_some()
+        self.shown.selecting.selected.take().is_some()
     }
 
     pub(super) fn select_all(&mut self) -> Response<Message> {
@@ -207,9 +216,9 @@ impl Page {
     }
 
     pub(crate) fn selected_text(&self) -> Option<String> {
-        let (from, to) = self.selecting.selected?;
+        let (from, to) = self.shown.selecting.selected?;
         let shown = |leaf| self.is_shown(leaf);
-        let text = copying::selected_text(&self.document.paints, from, to, &shown);
+        let text = copying::selected_text(&self.shown.document.paints, from, to, &shown);
         (!text.is_empty()).then_some(text)
     }
 
@@ -221,7 +230,7 @@ impl Page {
         at: Point,
         painter: &mut Painter<'_>,
     ) {
-        let (Some((from, to)), Some(tint)) = (self.selecting.selected, &self.tint) else {
+        let (Some((from, to)), Some(tint)) = (self.shown.selecting.selected, &self.tint) else {
             return;
         };
         if leaf < from.paint || leaf > to.paint {
@@ -233,11 +242,10 @@ impl Page {
             let Some(bytes) = Place::range_in(from, to, leaf, cell, length) else {
                 continue;
             };
-            for rect in rects(&text.layout, &bytes) {
-                let rect = rect.moved(at.x + text.at.x, at.y + text.at.y);
-                if rect.bottom() > exposed.y() && rect.y() < exposed.bottom() {
-                    tile(rect, tint, painter);
-                }
+            for rect in text.layout.rects(&bytes) {
+                let place = moved(at, text.at);
+                let rect = rect.moved(place.x, place.y).intersect(exposed);
+                tile(rect, tint, painter);
             }
         }
     }
@@ -245,10 +253,6 @@ impl Page {
 
 fn join((from, to): (Place, Place), place: Place) -> (Place, Place) {
     (from.min(place), to.max(place))
-}
-
-fn rects(layout: &paranoid_ui::Layout, bytes: &Range<usize>) -> Vec<Rect> {
-    layout.rects(bytes)
 }
 
 /// Fills a rectangle with a picture put side by side.

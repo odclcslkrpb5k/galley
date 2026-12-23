@@ -6,5 +6,5 @@ galley-core::gfm 28
 galley-core::properties 3
 galley-core::scaling 3
 galley-core::spec 1
-galley-view 153
-galley-next::bin/galley-next 23
+galley-view 154
+galley-next::bin/galley-next 27

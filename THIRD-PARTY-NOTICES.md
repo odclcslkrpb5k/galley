@@ -79,7 +79,7 @@ The Galley binary is MIT (LICENSE) and is built with the crates and syntax gramm
 | phf | 0.14.0 | MIT |
 | phf_shared | 0.13.1 | MIT |
 | phf_shared | 0.14.0 | MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
@@ -93,9 +93,9 @@ The Galley binary is MIT (LICENSE) and is built with the crates and syntax gramm
 | rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.16 | ISC |
 | same-file | 1.0.6 | Unlicense/MIT |
-| serde | 1.0.229 | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
@@ -345,7 +345,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### adler2 2.0.1 (LICENSE-MIT), finl_unicode 1.5.0 (LICENSE-MIT), itoa 1.0.18 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), pin-project-lite 0.2.17 (LICENSE-MIT), proc-macro-crate 3.5.0 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), rustc-hash 2.1.3 (LICENSE-MIT), serde 1.0.229 (LICENSE-MIT), serde_core 1.0.229 (LICENSE-MIT), serde_derive 1.0.229 (LICENSE-MIT), syn 3.0.8 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), thiserror-impl 2.0.21 (LICENSE-MIT), unicode-ident 1.0.26 (LICENSE-MIT), utf8-zero 0.8.1 (LICENSE-MIT)
+### adler2 2.0.1 (LICENSE-MIT), finl_unicode 1.5.0 (LICENSE-MIT), itoa 1.0.18 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), pin-project-lite 0.2.19 (LICENSE-MIT), proc-macro-crate 3.5.0 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), rustc-hash 2.1.3 (LICENSE-MIT), serde 1.0.230 (LICENSE-MIT), serde_core 1.0.230 (LICENSE-MIT), serde_derive 1.0.230 (LICENSE-MIT), syn 3.0.8 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), thiserror-impl 2.0.21 (LICENSE-MIT), unicode-ident 1.0.26 (LICENSE-MIT), utf8-zero 0.8.1 (LICENSE-MIT)
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -1805,7 +1805,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### fearless_simd 1.1.0 (LICENSE-APACHE), fearless_simd_macros 0.1.0 (LICENSE-APACHE), field-offset 0.3.6 (LICENSE-APACHE), miniz_oxide 0.9.1 (LICENSE-APACHE.md), pin-project-lite 0.2.17 (LICENSE-APACHE)
+### fearless_simd 1.1.0 (LICENSE-APACHE), fearless_simd_macros 0.1.0 (LICENSE-APACHE), field-offset 0.3.6 (LICENSE-APACHE), miniz_oxide 0.9.1 (LICENSE-APACHE.md), pin-project-lite 0.2.19 (LICENSE-APACHE)
 
 ```text
 Apache License
@@ -2072,7 +2072,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### finl_unicode 1.5.0 (LICENSE-APACHE), itoa 1.0.18 (LICENSE-APACHE), libc 0.2.190 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rustc-hash 2.1.3 (LICENSE-APACHE), serde 1.0.229 (LICENSE-APACHE), serde_core 1.0.229 (LICENSE-APACHE), serde_derive 1.0.229 (LICENSE-APACHE), syn 3.0.8 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), thiserror-impl 2.0.21 (LICENSE-APACHE), unicode-ident 1.0.26 (LICENSE-APACHE), utf8-zero 0.8.1 (LICENSE-APACHE)
+### finl_unicode 1.5.0 (LICENSE-APACHE), itoa 1.0.18 (LICENSE-APACHE), libc 0.2.190 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rustc-hash 2.1.3 (LICENSE-APACHE), serde 1.0.230 (LICENSE-APACHE), serde_core 1.0.230 (LICENSE-APACHE), serde_derive 1.0.230 (LICENSE-APACHE), syn 3.0.8 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), thiserror-impl 2.0.21 (LICENSE-APACHE), unicode-ident 1.0.26 (LICENSE-APACHE), utf8-zero 0.8.1 (LICENSE-APACHE)
 
 ```text
 Apache License

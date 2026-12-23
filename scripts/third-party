@@ -4,7 +4,7 @@
     scripts/third-party           write it
     scripts/third-party --check   fail if the committed one is not what would be written (gate)
 
-Runs in the build container after the release build. The Rust crates are those linked into the
+Runs in the build container (entering it by itself) after the release build. The Rust crates are those linked into the
 binary (normal dependencies on x86_64 Linux, from `cargo tree`), each with the licence and
 NOTICE files of its package; identical texts are printed once, with the crates that carry
 them. The grammars are those shipped (build.rs writes their listing) and the notices that
@@ -23,6 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 OUT = ROOT / "THIRD-PARTY-NOTICES.md"
+# scripts/in-docker mounts the repository here. On the host the binary's crates and listing are
+# not where this looks, and it blamed a missing build.
+if ROOT != Path("/work"):
+    in_docker = str(ROOT / "scripts/in-docker")
+    os.execv(in_docker, [in_docker, "scripts/third-party", *sys.argv[1:]])
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|copyright)([-._].*)?$", re.IGNORECASE)
 
 

@@ -390,3 +390,5 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   draw it, as rectangles behind text already laid out, so nothing is laid out again; copying
   reads the paints' text. It needs from the toolkit: the nearest byte to a point, a range's
   rectangles, drags that go on outside the window, and the X11 PRIMARY selection.
+- 2026-12-22: scripts/third-party enters the build container by itself (Engineer): run on the
+  host, twice, it blamed a missing release build and wrote nothing.

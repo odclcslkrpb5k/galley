@@ -55,3 +55,8 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The user's own: the toolkit of the trial in crates/next, and the image codecs it uses.
+allow-git = [
+    "https://github.com/odclcslkrpb5k/paranoid-ui",
+    "https://github.com/odclcslkrpb5k/paranoid-codecs",
+]

@@ -410,3 +410,12 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   `galley-view` (142 with a new one). The old table of GDK keys is kept as it was, in `app/src/keys.rs`.
 - 2026-12-23: The window's class was empty: `gtk::init` alone sets no program name. `glib::set_prgname`
   now gives "galley", as the desktop file's `StartupWMClass`; smoke compares the two (Engineer).
+- 2026-12-23: Stage 2 of the paranoid-ui plan, approved by the user: `crates/next` (`galley-next`), never
+  installed or released. Four threads lay out every leaf for its height; the view lays out what is in sight and
+  keeps the layouts near it (keeping all took more memory than Galley on table-1mb). Smoke runs every fixture
+  through it and compares both heights. Git sources are allowed by name in deny.toml; the toolkit may be used in
+  `crates/next` only, which may not link GTK (Engineer: check-boundaries).
+- 2026-12-23: Found, not fixed: Galley's text is a third larger than the desktop's font size. GTK 4 gives the
+  widget's font size in pixels (absolute) and `TextSetup::of` takes it for points: 10 pt becomes 13.3 pt. The
+  trial copies this so that the two compare. Whether to correct it is the user's choice, since it changes
+  a look they are used to.

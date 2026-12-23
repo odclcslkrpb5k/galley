@@ -1,0 +1,16 @@
+[package]
+name = "galley-next"
+description = "A trial of galley on paranoid-ui (docs/paranoid-ui-plan.md, stage 2). Not released."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+galley-core.workspace = true
+galley-view.workspace = true
+paranoid-ui.workspace = true
+
+[lints]
+workspace = true

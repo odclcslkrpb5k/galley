@@ -4,8 +4,8 @@ Status: **stage 0 passed on its second run, 2026-12-23: 66 and 78 ms sooner in t
 asked for** (docs/perf-baseline.md, "Stage 0 again"). The first run gave 42; the toolkit has since stopped
 waiting for fontconfig when it starts. A page with a character the usual font lacks gains less (51), and the
 first start ever 23. **Stage 1 is done** (2026-12-23, at the user's word): `crates/view`.
-Stage 2 waits for the user's word; what it needs of the toolkit is built (809304c: `Ui::on_frame`, and fonts
-remembered for characters the usual one lacks).
+**Stage 2 is built and measured** (2026-12-23, at the user's word): `crates/next`, results in §4 and
+docs/perf-baseline.md. **The user now decides: go on, wait, or stop.** Nothing of stage 3 is begun.
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
 Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
@@ -98,7 +98,7 @@ textures; stage 3 parts the two.
 
 **Stage 2. The trial.** The smallest window that shows a real document: text, headings, lists,
 quotes, code and tables, with wheel, scrollbar and Page keys. Placeholders for images, no code
-colours, no find, no menu. Layouts are made on the loader thread. It has the probe's `--t0`,
+colours, no find, no menu. Layouts are made on threads. It has the probe's `--t0`,
 first-frame report and `--bench-scroll`. *Runs:* `galley-next README.md`.
 Then the measurements of §4, screenshots side by side, and **the user decides: go on, wait, or
 stop.** If it stops, `galley-next` is deleted and stage 1 stays, being good by itself.
@@ -132,6 +132,13 @@ under Xvfb, and not across days: our own figures for one file have ranged from 1
 | Laying out all of a document | the 1 MB fixtures, awesome-rust, huge-line, huge-cells | no slower; decides whether estimates go |
 | Private memory, at rest and after scrolling to the end | one line, awesome-rust, the 1 MB fixtures | no more than GTK's |
 | Selecting (stage 4): dragging, and scrolling by itself at the edge | list-1mb, table-1mb | no layout made; no dropped frame at 60 Hz |
+
+**Result of the trial, 2026-12-23.** First frame: met (122 ms sooner on the ripgrep README, no document later;
+table-1mb gains nothing, held up by our own reading of the file). Whole layout: met, 5 to 38 times sooner, so
+estimates could go. Memory: met. Wheel: met, though 4 ms sooner is within the noise. Scrolling: work per frame
+met. Late frames seen from outside are fewer on the four long documents; the ripgrep README and images.md
+were not counted that way, and there the trial's own report has 1 or 2 where Galley's has 0 or 1. The trial does
+less than Galley (no code colours, no images), so all of it is measured again in stage 5.
 
 "First frame" must mean the same for both. GTK's is the end of its first paint after the document was
 drawn; the toolkit needs an equal point (§5, 1).

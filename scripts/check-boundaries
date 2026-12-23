@@ -35,6 +35,8 @@ confined() {
 confined comrak crates/core/src/parse/
 confined syntect crates/view/src/highlighting.rs
 confined two_face crates/view/src/highlighting.rs
+# The trial's toolkit stays in the trial (docs/paranoid-ui-plan.md).
+confined paranoid_ui crates/next/
 
 # One `unsafe` exception in the program: main.rs sets GTK's renderer through the environment
 # (docs/plan.md §4.4). `unsafe_code` is deny, so any other unsafe needs its own lint exception;
@@ -55,11 +57,11 @@ if [[ -n "$outside" ]]; then
   fail=1
 fi
 
-# The toolkit stays in the app: neither library may link GTK or what it stands on, even through a
+# GTK stays in the app: neither library, nor the trial, may link GTK or what it stands on, even through a
 # dependency (cargo-deny sees only direct ones). The app must, or this looks for the wrong names.
 toolkit='^(gtk4|gdk4|gsk4|gio|glib|gobject|graphene|pango|pangocairo|cairo|gdk-pixbuf)(-|$)'
 toolkit_crates() { cargo tree --locked -p "$1" -e normal --prefix none --format '{p}' | cut -d' ' -f1 | sort -u; }
-for library in galley-core galley-view; do
+for library in galley-core galley-view galley-next; do
   tree=$(toolkit_crates "$library")
   if found=$(grep -E "$toolkit" <<<"$tree"); then
     echo "boundaries: $library must not depend on the toolkit; it links:" $found >&2

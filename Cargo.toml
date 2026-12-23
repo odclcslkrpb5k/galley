@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/view", "crates/app", "crates/lint-canary"]
+members = ["crates/core", "crates/view", "crates/app", "crates/next", "crates/lint-canary"]
 # The lint canary fails to compile by design; only scripts/lint-canary builds it.
-default-members = ["crates/core", "crates/view", "crates/app"]
+default-members = ["crates/core", "crates/view", "crates/app", "crates/next"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,8 @@ galley-core = { path = "crates/core" }
 galley-view = { path = "crates/view" }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
 pangocairo = "0.22.9"
+# The user's own toolkit, for the trial in crates/next only (docs/paranoid-ui-plan.md).
+paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "809304c0ccef53c3a0dc0a4e199e347117360cd8" }
 thiserror = "2.0.21"
 # Remote images (docs/plan.md §4.6): a small blocking HTTP client on worker threads, TLS by
 # rustls with ring, certificates checked against the system's store (no bundled roots).

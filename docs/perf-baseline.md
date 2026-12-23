@@ -453,3 +453,60 @@ n=22, load about 2): Galley 182, one line 80 (sooner by **102**; 82 to 122), a l
 
 dd589e6 against 96b31bd in turns, n=30, seen from outside as in stage 0: 181 and 184 ms (difference 2; -11
 to 10), so no change. All 45 smoke screenshots are equal to the pixel.
+
+## Stage 2 of the paranoid-ui plan (2026-12-23): the trial, `galley-next`
+
+User's desktop, on mains, load 1.6 to 2.9 (other programs open), the two programs in random turns, both
+`--offline --theme=light`, 900x1000, fonts remembered. Toolkit 809304c. Harness: target/trial/measure.py and
+target/stage0/observer (not committed). The trial draws no code colours and no images; Galley was not
+colouring yet at the first frame either, but does while it scrolls.
+
+**From spawn to text in the window** (seen from outside through DAMAGE; medians of 20, ms):
+
+| | Galley | trial | sooner (95%) |
+|---|---|---|---|
+| one line | 168 | 85 | 83 (70 to 95) |
+| ripgrep README | 205 | 83 | 122 (103 to 136) |
+| list-1mb | 199 | 116 | 82 (63 to 107) |
+| table-1mb | 215 | 215 | 0 (-22 to 23) |
+| code-1mb | 183 | 90 | 93 (75 to 110) |
+
+An earlier run the same hour gave 100, 119, 86, 21 and 103. In table-1mb the trial's window waits 80 to
+140 ms for the file to be read and parsed, code that both share.
+
+**Start to the whole document laid out** (medians of 7, ms): list-1mb 531 against 93; table-1mb 1256, 175;
+code-1mb 607, 51; awesome-rust 309, 57; huge-line 2824, 74; huge-cells 510, 52. The trial uses four threads,
+Galley one.
+
+**A wheel step to the window's change** (readme-200kb, 1920x1015, 95 steps): median 13.7 against 9.7 ms, sooner
+by 4.0 (-2.9 to 7.8); 90th percentile 23.5 against 17.4.
+
+**Private memory, MB**, at rest, then the last sample while scrolling to the end:
+
+| | Galley | trial |
+|---|---|---|
+| one line | 20 | 6 |
+| awesome-rust | 28 | 14 |
+| list-1mb | 36, 43 | 20, 25 |
+| table-1mb | 44, 48 | 24, 46 |
+| code-1mb | 37, 43 | 11, 20 |
+| readme-200kb | -, 66 | -, 21 |
+
+With every layout kept, table-1mb took 58 MB at rest; only those near the view are kept since.
+
+**Scrolling** at 3000 px/s or faster. Each program's own report, 99th percentile of the work per frame, ms
+(three runs each, range):
+
+| | Galley | trial |
+|---|---|---|
+| ripgrep README | 9.8 to 13.1 | 9.5 to 12.7 |
+| images.md | 8.3 to 12.4 | 6.6 to 11.5 |
+| readme-200kb | 10.2 to 10.7 | 8.7 to 9.2 |
+| list-1mb | 11.0 to 12.0 | 10.2 to 10.8 |
+| table-1mb | 17.9 to 19.6 | 7.1 to 7.5 |
+| code-1mb | 13.0 to 15.6 | 9.5 to 10.2 |
+
+The programs' own counts of dropped frames cannot be compared: GTK's are of its frame clock's times, the trial's
+of when frames were sent (its counts are 0 to 7 a run, Galley's 0 to 3). Seen from outside, alike for both, gaps
+over 25 ms in one run: readme-200kb 5 against 0; list-1mb 4, 2; table-1mb 111, 5; code-1mb 15, 1 (of 1800 to
+3000 frames). images.md and the ripgrep README were not counted this way.

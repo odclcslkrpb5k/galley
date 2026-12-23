@@ -472,3 +472,6 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   500, the limit for a block, beside seven others: a busy core does less in the same time, which `WorkClock` cannot
   see. The limit is 1 s now (Protect: it is a margin; compiling apart from the block's own time would be the Engineer
   fix, but syntect compiles as it reads).
+- 2026-12-23: The gate failed once at load 25 on Galley's Escape check in `scripts/smoke`: it asked two runs for the same
+  top leaf, and they can be one apart, as exact heights come sooner or later (1 run in 8 at that load). One leaf is
+  allowed now; a dead Escape still fails, by the bar that stays (Engineer).

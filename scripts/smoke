@@ -408,6 +408,8 @@ probe_run found_none --find=no-such-text --screenshot="$screens/find-none.png" "
 probe_run found_closed --find=needle --press=Escape "$findfix"
 first_top=$(field top_leaf "$found_first")
 last_top=$(field top_leaf "$found_last")
+# Two runs can be a leaf apart: exact heights replace the estimates sooner or later.
+closed_top=$(field top_leaf "$found_closed")
 if [[ "$(field found "$found_first")" != 1/4 || "$(field found "$found_dark")" != 1/4 ]] ||
   ! [[ "$first_top" =~ ^[0-9]+$ ]] || ((first_top < 100 || first_top > 121)); then
   echo "smoke: --find=needle did not show the first of four matches: $found_first / $found_dark" >&2
@@ -419,7 +421,8 @@ if [[ "$(field found "$found_last")" != 4/4 || "$(field found "$found_wrapped")"
   fail=1
 fi
 if [[ "$(field found "$found_none")" != 0/0 || "$(field top_leaf "$found_none")" != 0 ]] ||
-  [[ -n "$(field found "$found_closed")" || "$(field top_leaf "$found_closed")" != "$first_top" ]]; then
+  [[ -n "$(field found "$found_closed")" ]] || ! [[ "$closed_top" =~ ^[0-9]+$ ]] ||
+  ((closed_top < first_top - 1 || closed_top > first_top + 1)); then
   echo "smoke: no match moved the view, or Escape did not close the bar where it was: $found_none / $found_closed" >&2
   fail=1
 fi

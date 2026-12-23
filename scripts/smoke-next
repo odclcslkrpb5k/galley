@@ -276,7 +276,7 @@ copying() {
   copied "Shift+click" 'One two three.'
   printf 'Line %s.\n\n' {1..400} >"$work/long.md"
   pointed plainly 'long\.md' "$work/long.md" key ctrl+End
-  pointed real 'long\.md' "$work/long.md" mousedown 1 mousemove_relative 0 30 mousemove_relative 0 940 sleep 1 mouseup 1 key ctrl+c
+  pointed real 'long\.md' "$work/long.md" mousedown 1 mousemove_relative 0 30 mousemove_relative 0 940 sleep 2 mouseup 1 key ctrl+c
   top=$(field top_leaf "$real") lines=$(grep -c Line "$clip" 2>/dev/null || true)
   if ! is_number "$top" "$lines" || ((top < 8 || lines < top + 20)); then
     bad "dragging past the window's bottom did not scroll and select ($lines lines): $real"
@@ -294,8 +294,9 @@ copying() {
   more=()
 
   # Selecting lays nothing out: as many layouts as with the pointer moved and no button down.
-  pointed idle 'table-1mb\.md' target/fixtures/table-1mb.md mousemove_relative 100 300
-  pointed real 'table-1mb\.md' target/fixtures/table-1mb.md mousedown 1 mousemove_relative 100 100 \
+  # On a busy machine the window is there a second before its text.
+  pointed idle 'table-1mb\.md' target/fixtures/table-1mb.md sleep 1.5 mousemove_relative 100 300
+  pointed real 'table-1mb\.md' target/fixtures/table-1mb.md sleep 1.5 mousedown 1 mousemove_relative 100 100 \
     sleep 0.1 mousemove_relative 0 200 sleep 0.1 mousemove_relative 0 300 sleep 0.1 mouseup 1
   was=$(field laid_out "$idle") now=$(field laid_out "$real")
   if ! is_number "$was" "$now" || ((now != was || $(field frames "$real") < $(field frames "$idle") + 2)); then

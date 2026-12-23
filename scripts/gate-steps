@@ -63,6 +63,8 @@ scripts/test-install
 
 step "smoke"
 scripts/gen-fixtures >/dev/null
+# Made here, or the two X servers race to make it and the loser has no socket there (2026-12-23).
+mkdir -p -m 1777 /tmp/.X11-unix
 scripts/smoke-next &
 next=$!
 scripts/smoke

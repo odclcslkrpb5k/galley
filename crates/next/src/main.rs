@@ -95,8 +95,6 @@ enum Message {
     Told(String),
     /// Open the document in the text editor.
     Edit,
-    /// The pointer came over something else.
-    Hovered,
     Menu(Vec<Choice>),
     Copy(String),
     CopyDocument,
@@ -723,7 +721,6 @@ impl App for Viewer {
                 }
                 Ok(())
             }
-            Message::Hovered => self.change(program, |page| page.hovered()),
             Message::Menu(choices) => self.open_menu(program, choices),
             Message::Copy(text) => self.copy(program, text),
             Message::CopyDocument => self.copy_document(program),

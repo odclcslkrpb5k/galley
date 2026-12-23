@@ -14,7 +14,6 @@ mod hover;
 mod select;
 mod welcome;
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -62,15 +61,14 @@ const NEAR: usize = 128;
 const FEW: usize = 64;
 
 /// The timers: the benchmark's next step, a look at what threads have found, the view having been
-/// still for a while, the end of a notice, a look whether the pointer is still there, the end of a
-/// copy button's tick, and scrolling while text is selected beyond the view.
+/// still for a while, the end of a notice, the end of a copy button's tick, and scrolling while text
+/// is selected beyond the view.
 const BENCH: u32 = 0;
 const COLLECT: u32 = 1;
 const STILL: u32 = 2;
 const NOTICE: u32 = 3;
-const HOVER: u32 = 4;
-const COPIED: u32 = 5;
-const SCROLL: u32 = 6;
+const COPIED: u32 = 4;
+const SCROLL: u32 = 5;
 
 /// How files come when they are dropped.
 const FILES: &str = "text/uri-list";
@@ -285,8 +283,7 @@ pub(crate) struct Page {
     /// What selected text is painted over with.
     tint: Option<Image>,
     finding: find::Finding,
-    /// What the pointer is over: noted where the toolkit only asks (`hover`).
-    hover: RefCell<hover::Hover>,
+    hover: hover::Hover,
     /// The code block whose button was just used.
     copied: Option<CodeBlockId>,
     welcome: Option<welcome::Welcome>,
@@ -383,7 +380,7 @@ impl Page {
             notice: None,
             selecting: select::Selecting::default(),
             finding: find::Finding::default(),
-            hover: RefCell::default(),
+            hover: hover::Hover::default(),
             copied: None,
             welcome: None,
             counts: Counts {
@@ -420,10 +417,12 @@ impl Page {
         self.pressed = None;
         self.notice = None;
         self.copied = None;
-        self.hover.take();
+        self.hover = hover::Hover::default();
         self.forget_selection();
         self.framed_at = None;
         self.laid_for = None;
+        // The heights known are the old document's.
+        self.exact = false;
         self.counts.reloads += 1;
         self.counts.leaves = self.document.paints.len();
         if self.position() > 0 {
@@ -1282,7 +1281,11 @@ impl View<Message> for Page {
     }
 
     fn pointer(&self, at: Point) -> Pointer {
-        self.look_at(at)
+        self.shape(at)
+    }
+
+    fn hovers(&self) -> bool {
+        true
     }
 
     fn drag_over(
@@ -1362,7 +1365,7 @@ impl View<Message> for Page {
             ViewEvent::Timer(BENCH) => self.bench_step(),
             ViewEvent::Timer(COLLECT) => self.collect(),
             ViewEvent::Timer(STILL) => self.load_images(),
-            ViewEvent::Timer(HOVER) => self.look_again(cx),
+            ViewEvent::Hover(at) => self.hover(at),
             ViewEvent::Timer(SCROLL) => self.drag_on(cx),
             ViewEvent::Timer(COPIED) => {
                 self.copied = None;

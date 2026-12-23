@@ -132,10 +132,8 @@ As built (2026-12-23):
 - Selecting: by dragging, by word (double click), by block (triple click), Shift+click to extend, Ctrl+A. Ctrl+C or
   the menu copies; the middle button pastes elsewhere. The text comes out as shown, table cells apart by tabs.
   A link that is dragged over is not followed. Reading the file again takes the selection away.
-- The toolkit tells a view of no movement without a button. It does ask for the pointer's shape at each movement,
-  so that question tells what is under it (`page/hover.rs`), and a timer sees it leave. With that the copy button
-  shows on hover as in Galley, and a link's address or a missing image's reason stands in a line at the
-  bottom left. When the toolkit has hover, this file is what changes.
+- The copy button shows on hover as in Galley, and a link's address or a missing image's reason stands in a line at
+  the bottom left (the toolkit got hover the same day, 72176d7).
 - The find bar is the toolkit's row above the page, the menu and the file dialog are the toolkit's own.
 - Other programs are started through `xdg-open`, `gio` and `gtk-launch`. What Galley lets the user choose an
   application for (a file that one might run) opens its folder here, with a notice: the toolkit has no chooser.
@@ -188,7 +186,7 @@ Fidelity:
 - **Pictures:** all SVGs of the corpus go through `ImageFile` in stage 3, fetched once with the user's
   leave. Each error or `is_whole` false goes to the toolkit's session.
   *Done 2026-12-23:* 762 SVGs linked from the corpus. None is refused, fails or comes out blank; one is not whole
-  (a GitHub Actions badge, `youki-dev/youki` basic.yml), and none takes over 0.5 s in a release build.
+  (a GitHub Actions badge, `youki-dev/youki` basic.yml, whose text has an emoji that no font in the container has), and none takes over 0.5 s in a release build.
 - **By eye:** a page of screenshot pairs, old and new, light and dark, for the user at stages 2 and 5.
   Equal pixels cannot be asked for: the letters differ.
 

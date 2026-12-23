@@ -1,10 +1,5 @@
 //! What shows while the pointer is over something: a code block's copy button, and at the bottom
 //! where a link leads or why an image is missing. And the menu of the right button.
-//!
-//! The toolkit tells a view of no movement without a button (stage 3 asked for it), but it asks for
-//! the pointer's shape at each: `pointer` notes what is there, and sends a message if that changed.
-//! Leaving is not told at all, so while something shows, a timer looks whether the pointer is still
-//! there.
 
 use std::path::Path;
 use std::time::Duration;
@@ -15,9 +10,9 @@ use galley_view::copying::{self, Choice, TextPoint, Under, image_address, link_a
 use galley_view::images::ImageState;
 use galley_view::links::{self, Opening};
 use galley_view::paint::Target;
-use paranoid_ui::{Color, Context, Painter, Point, Pointer, Rect, Response, RichText, Size};
+use paranoid_ui::{Color, Painter, Point, Pointer, Rect, Response, RichText, Size};
 
-use super::{COPIED, HOVER, Hit, Look, Page};
+use super::{COPIED, Hit, Look, Page};
 use crate::Message;
 use crate::typeset::px;
 
@@ -26,7 +21,6 @@ const BUTTON_EM: f64 = 1.6;
 const INSET_EM: f64 = 0.3;
 /// How long the button shows a tick.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
-const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// The menu's item for what is selected.
 pub(crate) const COPY_SELECTED: &str = "Copy";
@@ -40,50 +34,32 @@ pub(super) struct Hover {
 }
 
 impl Page {
-    /// Notes what is under the pointer, and says what it looks like there.
-    pub(super) fn look_at(&self, at: Point) -> Pointer {
-        let hit = self.hit(at);
-        let inside = Rect::of(self.view).contains(at);
-        let hover = Hover {
-            code: self.code_at(at).filter(|_| inside),
-            link: match &hit {
-                Some(Hit::Link(target)) => Some(target.clone()),
+    /// The pointer moved without a button, or something else came under it, or it left.
+    pub(super) fn hover(&mut self, at: Option<Point>) -> Response<Message> {
+        let hover = at.map_or_else(Hover::default, |at| Hover {
+            code: self.code_at(at),
+            link: match self.hit(at) {
+                Some(Hit::Link(target)) => Some(target),
                 Some(Hit::Copy(_) | Hit::Summary(_)) | None => None,
             },
             image: self.image_at(at),
-        };
-        let has_changed = *self.hover.borrow() != hover;
-        if has_changed {
-            *self.hover.borrow_mut() = hover;
-            // If the program has ended, nothing is to be shown.
-            drop(self.proxy.send(Message::Hovered));
+        });
+        if self.hover == hover {
+            return Response::none();
         }
-        if hit.is_some() {
+        self.hover = hover;
+        Response::none().redraw()
+    }
+
+    /// What the pointer looks like at a point.
+    pub(super) fn shape(&self, at: Point) -> Pointer {
+        if self.hit(at).is_some() {
             Pointer::Link
         } else if self.is_text(at) {
             Pointer::Text
         } else {
             Pointer::Arrow
         }
-    }
-
-    /// The pointer came over something else.
-    pub(crate) fn hovered(&self) -> Response<Message> {
-        let response = Response::none().redraw();
-        if *self.hover.borrow() == Hover::default() {
-            response
-        } else {
-            response.timer(HOVER, LOOK_EVERY)
-        }
-    }
-
-    /// Looks whether the pointer is still in the view.
-    pub(super) fn look_again(&self, cx: &Context<'_>) -> Response<Message> {
-        if cx.pointer.is_some() {
-            return Response::none().timer(HOVER, LOOK_EVERY);
-        }
-        self.hover.take();
-        Response::none().redraw()
     }
 
     /// The leaf at a point, and where in it that is.
@@ -174,7 +150,7 @@ impl Page {
     }
 
     pub(super) fn paint_button(&self, look: Look, painter: &mut Painter<'_>) {
-        let hovered = self.hover.borrow().code;
+        let hovered = self.hover.code;
         let Some(block) = self.copied.or(hovered) else {
             return;
         };
@@ -207,7 +183,7 @@ impl Page {
     // The line at the bottom.
 
     fn note(&self) -> Option<String> {
-        let hover = self.hover.borrow();
+        let hover = &self.hover;
         let document = self.opened.path.as_deref();
         let of_link = hover
             .link

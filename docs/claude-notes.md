@@ -433,7 +433,8 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   `galley_view::copying`, for both programs. A selection is two places in the text, tinted over what is painted.
 - 2026-12-23: Found by the new smoke checks: Shift+Enter in the find bar went forwards (an entry's own message knows no
   Shift; Enter is now left to the window, Eliminate). A report could give a height from before the threads were
-  done; each now waits for them (Engineer). "A link to a program is refused" passed because the file was missing;
+  done; each now waits for them (Engineer), and since the gate failed on it once more, a page read again no longer
+  counts as laid out by the old file's heights (`replace` resets `exact`, Eliminate). "A link to a program is refused" passed because the file was missing;
   it now links to a real one and asks for the refusal's words (Engineer).
 - 2026-12-23: `scripts/smoke-next` runs in three parts at once, each on an X server of its own (over 70 s in one, 50 so).
   The race for /tmp/.X11-unix came back there at once: the script makes the directory itself now, and a part that has

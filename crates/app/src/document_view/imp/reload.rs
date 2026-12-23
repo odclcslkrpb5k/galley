@@ -2,7 +2,7 @@
 //!
 //! A `gio::FileMonitor` on the file (its target, if it is a symlink: a monitor on a link sees
 //! nothing when the target is written) starts after the first frame. Change events schedule a
-//! reload (`delay`): soon after the events that end a save, later after a bare write (a slow
+//! reload (`saving::delay`): soon after the events that end a save, later after a bare write (a slow
 //! writer may still be at it), and never later than `MAX_WAIT` after the first change, so a file
 //! rewritten continuously still reloads. The file is read and parsed on a thread with the
 //! startup loader, then shown through `set_document` with the same zoom and the same paint at
@@ -21,16 +21,8 @@ use super::DocumentView;
 use super::notice::Message;
 use crate::document_view::{Opened, Start};
 use galley_view::loading::{self, LoadError, Loaded};
+use galley_view::saving::{CONFIRM_EMPTY, Change, delay};
 
-/// After an event that ends a save (closed, created, renamed in, deleted).
-const SETTLE: Duration = Duration::from_millis(200);
-/// After a bare write: the writer may still be writing (`./generate > README.md` wrote, then
-/// paused half a second, in the M6 review).
-const SETTLE_WRITING: Duration = Duration::from_secs(2);
-/// The most a reload waits after the first change it is for.
-const MAX_WAIT: Duration = Duration::from_secs(1);
-/// How long before an empty file that replaced text is read again.
-const CONFIRM_EMPTY: Duration = Duration::from_millis(500);
 /// How often the reading thread is checked for being done.
 const READ_POLL: Duration = Duration::from_millis(16);
 
@@ -54,15 +46,6 @@ pub(in crate::document_view) struct Reload {
     fresh: Option<PathBuf>,
 }
 
-/// What a change event means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Change {
-    /// A save has ended (closed, created, renamed in), or the file is gone.
-    Done,
-    /// Written; more may come.
-    Writing,
-}
-
 fn change(event: gio::FileMonitorEvent) -> Option<Change> {
     match event {
         gio::FileMonitorEvent::ChangesDoneHint
@@ -79,16 +62,6 @@ fn change(event: gio::FileMonitorEvent) -> Option<Change> {
         | gio::FileMonitorEvent::Moved
         | _ => None,
     }
-}
-
-/// How long until the reload, after a change of kind `change` at `now`, the first change it
-/// waits for having come at `first`.
-fn delay(change: Change, first: Instant, now: Instant) -> Duration {
-    let settle = match change {
-        Change::Done => SETTLE,
-        Change::Writing => SETTLE_WRITING,
-    };
-    settle.min((first + MAX_WAIT).saturating_duration_since(now))
 }
 
 impl DocumentView {
@@ -333,24 +306,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_save_reloads_soon_a_bare_write_later_and_neither_waits_long() {
-        let first = Instant::now();
-        let at = |ms| first + Duration::from_millis(ms);
-        // The first change.
-        assert_eq!(delay(Change::Done, first, first), SETTLE);
-        assert_eq!(delay(Change::Writing, first, first), MAX_WAIT);
-        // Later changes: at most MAX_WAIT after the first.
-        assert_eq!(delay(Change::Done, first, at(300)), SETTLE);
-        assert_eq!(
-            delay(Change::Done, first, at(900)),
-            Duration::from_millis(100)
-        );
-        assert_eq!(
-            delay(Change::Writing, first, at(400)),
-            Duration::from_millis(600)
-        );
-        assert_eq!(delay(Change::Writing, first, at(1500)), Duration::ZERO);
-        // Which events are which.
+    fn events_that_end_a_save_are_told_from_bare_writes() {
         assert_eq!(
             change(gio::FileMonitorEvent::ChangesDoneHint),
             Some(Change::Done)

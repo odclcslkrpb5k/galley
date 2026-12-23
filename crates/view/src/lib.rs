@@ -2,9 +2,9 @@
 //! its parts go (`geometry`, `table`, `image`), where every leaf starts and how the view stays
 //! anchored while heights change (`positions`, over `fenwick`), code's tokens and their
 //! highlighter (`highlight`, `highlighting`), what copying takes (`copying`), the find bar's
-//! matches (`finding`), where links lead (`links`), images' formats (`sniff`), the scroll
-//! indicator (`indicator`), keys and zoom (`navigation`), the command line (`args`) and reading a
-//! file into all this (`loading`).
+//! matches (`finding`), where links lead (`links`), fetching images (`images`) and their formats
+//! (`sniff`), the scroll indicator (`indicator`), keys and zoom (`navigation`), the command line
+//! (`args`), reading a file into all this (`loading`) and when to read it again (`saving`).
 //!
 //! No GTK, GDK, Pango or cairo, not even through a dependency: scripts/check-boundaries looks at
 //! the whole tree. Two viewers share it (docs/paranoid-ui-plan.md).
@@ -17,12 +17,14 @@ pub mod geometry;
 pub mod highlight;
 pub mod highlighting;
 pub mod image;
+pub mod images;
 pub mod indicator;
 pub mod links;
 pub mod loading;
 pub mod navigation;
 pub mod paint;
 pub mod positions;
+pub mod saving;
 pub mod sniff;
 pub mod table;
 pub mod units;

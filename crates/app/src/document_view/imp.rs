@@ -9,7 +9,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib, graphene, gsk, pango};
 
-use crate::images::{Gallery, ImageCounts, ImageState, TEXTURE_BUDGET};
+use crate::images::{Gallery, ImageState, decode};
 use crate::keys;
 use crate::output::report_error;
 use crate::probe::Probe;
@@ -21,6 +21,7 @@ use galley_view::copying;
 use galley_view::finding;
 use galley_view::geometry::{LeafGeometry, MarkerPlace, Rect, Shade};
 use galley_view::highlighting::{HighlightCounts, Highlighting};
+use galley_view::images::{ImageCounts, PICTURE_BUDGET};
 use galley_view::indicator::{self, Scroll};
 use galley_view::links::{self, Opening};
 use galley_view::navigation::{self, Action};
@@ -481,7 +482,14 @@ impl DocumentView {
         let images_enabled = !probe.checking_heights() || probe.waits_for_images();
         let tables = table_pieces(&paints);
         let code_blocks = copying::code_block_ranges(&paints);
-        let mut gallery = Gallery::new(images, &paints, path.clone(), offline, images_enabled);
+        let mut gallery = Gallery::new(
+            images,
+            &paints,
+            path.clone(),
+            offline,
+            images_enabled,
+            Arc::new(decode),
+        );
         // Likewise highlighting; `--wait-highlights` highlights everything.
         let mut highlighting = Highlighting::new(
             code,
@@ -1044,7 +1052,7 @@ impl DocumentView {
                     .flat_map(|paint| paint.images.iter().copied())
                     .collect();
                 doc.gallery
-                    .trim(TEXTURE_BUDGET, &|image| kept.contains(&image));
+                    .trim(PICTURE_BUDGET, &|image| kept.contains(&image));
             }
             (more, shift, doc.positions.total() != total, recoloured)
         };
@@ -2234,7 +2242,7 @@ fn draw_images(
         };
         match gallery.state(image) {
             Some(ImageState::Ready(texture)) => {
-                snapshot.append_texture(texture, &graphene_rect(place));
+                snapshot.append_texture(&texture.0, &graphene_rect(place));
             }
             state => {
                 let alt = gallery

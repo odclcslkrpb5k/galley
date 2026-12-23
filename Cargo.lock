@@ -385,9 +385,7 @@ dependencies = [
  "galley-view",
  "gtk4",
  "pangocairo",
- "rustls",
  "thiserror",
- "ureq",
 ]
 
 [[package]]
@@ -417,10 +415,12 @@ name = "galley-view"
 version = "0.1.0"
 dependencies = [
  "galley-core",
+ "rustls",
  "serde_json",
  "syntect",
  "thiserror",
  "two-face",
+ "ureq",
 ]
 
 [[package]]

@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 galley-core.workspace = true
 thiserror.workspace = true
+ureq.workspace = true
+rustls.workspace = true
 syntect.workspace = true
 
 # build.rs builds the grammar set from two-face's, less grammars whose licences do not allow

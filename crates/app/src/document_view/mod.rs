@@ -12,13 +12,13 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
-use crate::images::ImageCounts;
 use crate::probe::Probe;
 use galley_core::model::anchor_name;
 use galley_core::units::{CodeBlockId, LeafId};
 use galley_view::highlight::CodeSource;
 use galley_view::highlighting::HighlightCounts;
 use galley_view::image::ImageInfo;
+use galley_view::images::ImageCounts;
 use galley_view::paint::LeafPaint;
 
 /// A loaded document, as the view takes it.

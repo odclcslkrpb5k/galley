@@ -392,3 +392,7 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   rectangles, drags that go on outside the window, and the X11 PRIMARY selection.
 - 2026-12-22: scripts/third-party enters the build container by itself (Engineer): run on the
   host, twice, it blamed a missing release build and wrote nothing.
+- 2026-12-22: Code stayed plain on a busy machine (found by the gate's smoke at load 14: code-1mb
+  stopped as too slow, in the released binary too). The highlighter's limit on slow grammars
+  counted wall time, waiting for a processor included. It now counts the thread's own processor
+  time (`WorkClock`, /proc/thread-self/schedstat; Eliminate: load no longer enters into it).

@@ -372,7 +372,7 @@ added later without changing the model.
   a step at a time (100 lines or 15 ms), so no request waits behind a whole long block. It is
   not nearest-the-viewport first: deep in one long block, its start must be read anyway. A
   block stops being highlighted (plain from there) at a line over 4 KiB, at a line the grammar
-  fails on, or once reading it has taken over 500 ms + 10 ms per KiB (a backtracking grammar;
+  fails on, or once reading it has taken over 500 ms + 10 ms per KiB of the thread's own processor time (a backtracking grammar;
   ordinary code is about 3 ms a KiB).
 - **Arrivals** are collected every 30 ms while anything is in flight. Paints showing them that
   are drawn and within prefetch's reach are marked stale in the cache and drawn again by

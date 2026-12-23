@@ -15,6 +15,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
@@ -40,7 +42,8 @@ const STEP_TIME: Duration = Duration::from_millis(15);
 /// A block whose reading has taken longer than `SLOW_BASE`, plus `SLOW_PER_KIB` for each KiB
 /// read, stops there: some grammars backtrack for hundreds of milliseconds on lines of ordinary
 /// length (Perl alternations, M5 review), and every other block would wait behind them. Not a
-/// limit per line: a language's first lines include compiling its patterns (20-40 ms). Ordinary
+/// limit per line, and of the thread's own processor time (`WorkClock`): on a busy machine the
+/// time it waits for a processor is not the grammar's. A language's first lines include compiling its patterns (20-40 ms). Ordinary
 /// code reads at about 3 ms a KiB (code-1mb).
 const SLOW_BASE: Duration = Duration::from_millis(500);
 const SLOW_PER_KIB: Duration = Duration::from_millis(10);
@@ -441,6 +444,7 @@ fn run(
         return;
     };
     let classes = classes();
+    let clock = WorkClock::start();
     let mut jobs: HashMap<CodeBlockId, Job<'_>> = HashMap::new();
     loop {
         if jobs.values().all(Job::idle) {
@@ -466,7 +470,7 @@ fn run(
         let Some((block, job)) = next.and_then(|block| Some((block, jobs.get_mut(&block)?))) else {
             continue;
         };
-        let (tokens, stopped) = job.step(&syntaxes, &classes, &Instant::now);
+        let (tokens, stopped) = job.step(&syntaxes, &classes, &|| clock.now());
         let reply = Reply {
             block,
             until: job.at,
@@ -476,6 +480,39 @@ fn run(
         if replies.send(reply).is_err() {
             return;
         }
+    }
+}
+
+/// A clock that goes on only while the thread that started it runs on a processor: waiting for
+/// one does not count (by the wall clock, a machine loaded twice over left all of code-1mb
+/// plain). From the kernel's count for the thread, or the wall clock if there is none.
+#[derive(Debug)]
+struct WorkClock {
+    started: Instant,
+    /// Nanoseconds the thread has run, first of the numbers in it.
+    schedstat: Option<File>,
+}
+
+impl WorkClock {
+    fn start() -> Self {
+        Self {
+            started: Instant::now(),
+            schedstat: File::open("/proc/thread-self/schedstat").ok(),
+        }
+    }
+
+    fn now(&self) -> Instant {
+        self.worked()
+            .and_then(|worked| self.started.checked_add(worked))
+            .unwrap_or_else(Instant::now)
+    }
+
+    fn worked(&self) -> Option<Duration> {
+        let mut buffer = [0; 64];
+        let read = self.schedstat.as_ref()?.read_at(&mut buffer, 0).ok()?;
+        let text = std::str::from_utf8(buffer.get(..read)?).ok()?;
+        let nanos = text.split_whitespace().next()?.parse().ok()?;
+        Some(Duration::from_nanos(nanos))
     }
 }
 
@@ -1132,6 +1169,21 @@ mod tests {
             0,
             Duration::from_secs(3600)
         ));
+    }
+
+    #[test]
+    fn the_work_clock_counts_running_and_not_waiting() {
+        let clock = WorkClock::start();
+        let before = clock.worked().expect("the kernel counts a thread's time");
+        thread::sleep(Duration::from_millis(200));
+        let after = clock.worked().expect("still counted");
+        let waited = after.saturating_sub(before);
+        assert!(waited < Duration::from_millis(100), "{waited:?}");
+        // Working, it goes on.
+        let (start, deadline) = (clock.now(), Instant::now() + Duration::from_secs(20));
+        while clock.now().duration_since(start) < Duration::from_millis(20) {
+            assert!(Instant::now() < deadline, "the clock stands still");
+        }
     }
 
     #[test]

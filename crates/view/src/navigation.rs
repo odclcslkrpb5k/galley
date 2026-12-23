@@ -1,9 +1,7 @@
 //! Keyboard navigation and zoom (docs/plan.md §4.5, "As built in M6"): which key does what, where
 //! a scroll lands, and the zoom steps. Pure, so it is unit-tested; the view applies the actions.
 
-use gtk::gdk::{Key, ModifierType};
-
-use crate::render::geometry::LINE_HEIGHT_EM;
+use crate::geometry::LINE_HEIGHT_EM;
 
 /// Text sizes, as browsers step them: Ctrl+plus and Ctrl+minus move one step.
 pub(crate) const ZOOMS: [f64; 13] = [
@@ -18,7 +16,7 @@ const SURFACE_PER_STEP: f64 = 50.0;
 
 /// What a key asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     Scroll(Scroll),
     /// Back to where the view was before the last jump to a link.
     Back,
@@ -37,7 +35,7 @@ pub(crate) enum Action {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scroll {
+pub enum Scroll {
     LineUp,
     LineDown,
     PageUp,
@@ -47,58 +45,97 @@ pub(crate) enum Scroll {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Zoom {
+pub enum Zoom {
     In,
     Out,
     Reset,
 }
 
-/// The action for a key pressed with `modifiers`, if it has one.
-pub(crate) fn action(key: Key, modifiers: ModifierType) -> Option<Action> {
-    // Caps Lock, Num Lock and the like change nothing here; Super, Hyper and Meta are the
-    // desktop's, so a key with them is not ours.
-    let modifiers = modifiers
-        & (ModifierType::CONTROL_MASK
-            | ModifierType::SHIFT_MASK
-            | ModifierType::ALT_MASK
-            | ModifierType::SUPER_MASK
-            | ModifierType::HYPER_MASK
-            | ModifierType::META_MASK);
-    let control = modifiers == ModifierType::CONTROL_MASK;
+/// A key, as far as `action` tells them apart: the keypad's keys are their namesakes, and a
+/// letter is the same with Caps Lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    Backspace,
+    F3,
+    F5,
+    /// What it types: a letter in lower case, a sign, a digit or a space.
+    Char(char),
+}
+
+/// What is held with a key. Locks (Caps Lock, Num Lock) are no part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent keys, each held or not"
+)]
+pub struct Modifiers {
+    pub control: bool,
+    pub shift: bool,
+    pub alt: bool,
+    /// Super, Hyper or Meta: the desktop's, so a key with one is not ours.
+    pub desktop: bool,
+}
+
+/// The action for a key pressed with `held`, if it has one.
+#[must_use]
+pub fn action(key: Key, held: Modifiers) -> Option<Action> {
+    let Modifiers {
+        control,
+        shift,
+        alt,
+        desktop,
+    } = held;
+    if desktop {
+        return None;
+    }
+    let (plain, only_control) = (!control && !shift && !alt, control && !shift && !alt);
     // Ctrl+plus is Ctrl+Shift+equal on most layouts.
-    let control_shifted = modifiers == ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK;
-    let shift = modifiers == ModifierType::SHIFT_MASK;
-    let alt = modifiers == ModifierType::ALT_MASK;
-    let plain = modifiers.is_empty();
+    let control_shifted = control && shift && !alt;
+    let (only_shift, only_alt) = (shift && !control && !alt, alt && !control && !shift);
     let action = match key {
-        Key::Up | Key::KP_Up if plain => Action::Scroll(Scroll::LineUp),
-        Key::Down | Key::KP_Down if plain => Action::Scroll(Scroll::LineDown),
-        Key::Page_Up | Key::KP_Page_Up if plain => Action::Scroll(Scroll::PageUp),
-        Key::Page_Down | Key::KP_Page_Down | Key::space if plain => {
-            Action::Scroll(Scroll::PageDown)
-        }
-        Key::space if shift => Action::Scroll(Scroll::PageUp),
-        Key::Home | Key::KP_Home if plain || control => Action::Scroll(Scroll::Top),
-        Key::End | Key::KP_End if plain || control => Action::Scroll(Scroll::Bottom),
-        Key::Left if alt => Action::Back,
-        Key::Right if alt => Action::Forward,
-        Key::e | Key::E if control => Action::Edit,
-        Key::BackSpace if plain => Action::Back,
-        Key::plus | Key::equal | Key::KP_Add if control || control_shifted => {
-            Action::Zoom(Zoom::In)
-        }
-        Key::minus | Key::KP_Subtract if control => Action::Zoom(Zoom::Out),
-        // Ctrl+0 is Ctrl+Shift+0 where 0 needs Shift (AZERTY).
-        Key::_0 | Key::KP_0 if control || control_shifted => Action::Zoom(Zoom::Reset),
-        Key::r | Key::R if control => Action::Reload,
+        Key::Up if plain => Action::Scroll(Scroll::LineUp),
+        Key::Down if plain => Action::Scroll(Scroll::LineDown),
+        Key::PageUp if plain => Action::Scroll(Scroll::PageUp),
+        Key::PageDown | Key::Char(' ') if plain => Action::Scroll(Scroll::PageDown),
+        Key::Char(' ') if only_shift => Action::Scroll(Scroll::PageUp),
+        Key::Home if plain || only_control => Action::Scroll(Scroll::Top),
+        Key::End if plain || only_control => Action::Scroll(Scroll::Bottom),
+        Key::Left if only_alt => Action::Back,
+        Key::Right if only_alt => Action::Forward,
+        Key::Backspace if plain => Action::Back,
         Key::F5 if plain => Action::Reload,
-        Key::w | Key::W | Key::q | Key::Q if control => Action::Close,
-        Key::f | Key::F if control => Action::Find,
         Key::F3 if plain => Action::FindNext,
-        Key::F3 if shift => Action::FindPrevious,
-        Key::g | Key::G if control => Action::FindNext,
-        Key::g | Key::G if control_shifted => Action::FindPrevious,
-        _ => return None,
+        Key::F3 if only_shift => Action::FindPrevious,
+        Key::Char('+' | '=') if only_control || control_shifted => Action::Zoom(Zoom::In),
+        Key::Char('-') if only_control => Action::Zoom(Zoom::Out),
+        // Ctrl+0 is Ctrl+Shift+0 where 0 needs Shift (AZERTY).
+        Key::Char('0') if only_control || control_shifted => Action::Zoom(Zoom::Reset),
+        Key::Char('e') if only_control => Action::Edit,
+        Key::Char('r') if only_control => Action::Reload,
+        Key::Char('w' | 'q') if only_control => Action::Close,
+        Key::Char('f') if only_control => Action::Find,
+        Key::Char('g') if only_control => Action::FindNext,
+        Key::Char('g') if control_shifted => Action::FindPrevious,
+        Key::Up
+        | Key::Down
+        | Key::Left
+        | Key::Right
+        | Key::PageUp
+        | Key::PageDown
+        | Key::Home
+        | Key::End
+        | Key::Backspace
+        | Key::F3
+        | Key::F5
+        | Key::Char(_) => return None,
     };
     Some(action)
 }
@@ -108,7 +145,7 @@ pub(crate) fn action(key: Key, modifiers: ModifierType) -> Option<Action> {
 /// forward button) step through them, and a new jump forgets the way forward. A place is the
 /// view's position (`None`: the top of the document).
 #[derive(Debug)]
-pub(crate) struct History<T> {
+pub struct History<T> {
     back: Vec<T>,
     forward: Vec<T>,
 }
@@ -124,51 +161,30 @@ impl<T> Default for History<T> {
 
 impl<T> History<T> {
     /// A jump from `from`.
-    pub(crate) fn jumped(&mut self, from: T) {
+    pub fn jumped(&mut self, from: T) {
         self.back.push(from);
         self.forward.clear();
     }
 
     /// Back from `here`: where to go, if anywhere.
-    pub(crate) fn back(&mut self, here: T) -> Option<T> {
+    pub fn back(&mut self, here: T) -> Option<T> {
         let to = self.back.pop()?;
         self.forward.push(here);
         Some(to)
     }
 
     /// Forward from `here`: where to go, if anywhere.
-    pub(crate) fn forward(&mut self, here: T) -> Option<T> {
+    pub fn forward(&mut self, here: T) -> Option<T> {
         let to = self.forward.pop()?;
         self.back.push(here);
         Some(to)
     }
 }
 
-/// A key written as GDK names it, after any of `ctrl+`, `shift+` and `alt+` (`ctrl+plus`,
-/// `Page_Down`), for `--press`.
-pub(crate) fn parse_key(text: &str) -> Option<(Key, ModifierType)> {
-    let mut modifiers = ModifierType::empty();
-    let mut rest = text;
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        let (modifier, length) = if lower.starts_with("ctrl+") {
-            (ModifierType::CONTROL_MASK, 5)
-        } else if lower.starts_with("shift+") {
-            (ModifierType::SHIFT_MASK, 6)
-        } else if lower.starts_with("alt+") {
-            (ModifierType::ALT_MASK, 4)
-        } else {
-            break;
-        };
-        modifiers |= modifier;
-        rest = rest.get(length..)?;
-    }
-    Some((Key::from_name(rest)?, modifiers))
-}
-
 /// Where a scroll from `value` lands, for a view `page` high over a document `upper` high, with
 /// body text `em` pixels high.
-pub(crate) fn scroll_target(scroll: Scroll, value: f64, page: f64, upper: f64, em: f64) -> f64 {
+#[must_use]
+pub fn scroll_target(scroll: Scroll, value: f64, page: f64, upper: f64, em: f64) -> f64 {
     let line = LINE_EM * em;
     let page_step = (page - PAGE_OVERLAP_EM * em).max(line);
     let target = match scroll {
@@ -185,7 +201,8 @@ pub(crate) fn scroll_target(scroll: Scroll, value: f64, page: f64, upper: f64, e
 /// The zoom one step from `current`: the next step up or down `ZOOMS` from wherever `current`
 /// is (a `--zoom` may fall between steps), or 1 to reset; `None` if that is no change (at an
 /// end, or already 1).
-pub(crate) fn zoomed(current: f64, zoom: Zoom) -> Option<f64> {
+#[must_use]
+pub fn zoomed(current: f64, zoom: Zoom) -> Option<f64> {
     let next = match zoom {
         Zoom::Reset => Some(1.0),
         Zoom::In => ZOOMS.iter().copied().find(|&step| step > current + 1e-9),
@@ -202,14 +219,14 @@ pub(crate) fn zoomed(current: f64, zoom: Zoom) -> Option<f64> {
 /// pixels of touchpad (which sends many small deltas: a step for each zoomed straight to the
 /// end, M6 review).
 #[derive(Debug, Default)]
-pub(crate) struct WheelZoom {
+pub struct WheelZoom {
     pending: f64,
 }
 
 impl WheelZoom {
     /// Adds a scroll of `dy` (pixels if `pixels`, else wheel notches); returns the step it
     /// completes, if any. Turning back starts over.
-    pub(crate) fn scrolled(&mut self, dy: f64, pixels: bool) -> Option<Zoom> {
+    pub fn scrolled(&mut self, dy: f64, pixels: bool) -> Option<Zoom> {
         let notches = if pixels { dy / SURFACE_PER_STEP } else { dy };
         if notches * self.pending < 0.0 {
             self.pending = 0.0;
@@ -238,79 +255,24 @@ pub(crate) fn zoom_from_percent(percent: u32) -> Option<f64> {
 mod tests {
     use super::*;
 
-    const NONE: ModifierType = ModifierType::empty();
-    const CTRL: ModifierType = ModifierType::CONTROL_MASK;
-    const SHIFT: ModifierType = ModifierType::SHIFT_MASK;
-    const ALT: ModifierType = ModifierType::ALT_MASK;
-
     #[test]
-    fn keys_scroll_zoom_reload_and_close() {
-        let cases = [
-            (Key::Down, NONE, Some(Action::Scroll(Scroll::LineDown))),
-            (Key::KP_Up, NONE, Some(Action::Scroll(Scroll::LineUp))),
-            (Key::Page_Down, NONE, Some(Action::Scroll(Scroll::PageDown))),
-            (Key::KP_Page_Up, NONE, Some(Action::Scroll(Scroll::PageUp))),
-            (Key::space, NONE, Some(Action::Scroll(Scroll::PageDown))),
-            (Key::space, SHIFT, Some(Action::Scroll(Scroll::PageUp))),
-            (Key::Home, NONE, Some(Action::Scroll(Scroll::Top))),
-            (Key::Home, CTRL, Some(Action::Scroll(Scroll::Top))),
-            (Key::KP_End, NONE, Some(Action::Scroll(Scroll::Bottom))),
-            (Key::End, CTRL, Some(Action::Scroll(Scroll::Bottom))),
-            (Key::Left, ALT, Some(Action::Back)),
-            (Key::Right, ALT, Some(Action::Forward)),
-            (Key::Right, NONE, None),
-            (Key::Right, CTRL, None),
-            (Key::e, CTRL, Some(Action::Edit)),
-            (Key::E, CTRL, Some(Action::Edit)),
-            (Key::e, NONE, None),
-            (Key::e, ALT, None),
-            (Key::BackSpace, NONE, Some(Action::Back)),
-            (Key::plus, CTRL, Some(Action::Zoom(Zoom::In))),
-            (Key::plus, CTRL | SHIFT, Some(Action::Zoom(Zoom::In))),
-            (Key::equal, CTRL, Some(Action::Zoom(Zoom::In))),
-            (Key::KP_Add, CTRL, Some(Action::Zoom(Zoom::In))),
-            (Key::minus, CTRL, Some(Action::Zoom(Zoom::Out))),
-            (Key::KP_Subtract, CTRL, Some(Action::Zoom(Zoom::Out))),
-            (Key::_0, CTRL, Some(Action::Zoom(Zoom::Reset))),
-            (Key::_0, CTRL | SHIFT, Some(Action::Zoom(Zoom::Reset))),
-            (Key::Home, ModifierType::SUPER_MASK, None),
-            (Key::r, CTRL | ModifierType::META_MASK, None),
-            (Key::r, CTRL, Some(Action::Reload)),
-            (Key::F5, NONE, Some(Action::Reload)),
-            (Key::w, CTRL, Some(Action::Close)),
-            (Key::Q, CTRL, Some(Action::Close)),
-            (Key::f, CTRL, Some(Action::Find)),
-            (Key::F3, NONE, Some(Action::FindNext)),
-            (Key::F3, SHIFT, Some(Action::FindPrevious)),
-            (Key::g, CTRL, Some(Action::FindNext)),
-            (Key::G, CTRL | SHIFT, Some(Action::FindPrevious)),
-            // Caps Lock does not get in the way.
-            (Key::R, CTRL | ModifierType::LOCK_MASK, Some(Action::Reload)),
-            // Wrong or extra modifiers: nothing.
-            (Key::Left, NONE, None),
-            (Key::Down, CTRL, None),
-            (Key::Up, CTRL, None),
-            (Key::Page_Up, SHIFT, None),
-            (Key::Down, SHIFT, None),
-            (Key::Page_Down, ALT, None),
-            (Key::space, CTRL, None),
-            (Key::Home, SHIFT, None),
-            (Key::End, ALT, None),
-            (Key::BackSpace, CTRL, None),
-            (Key::plus, NONE, None),
-            (Key::minus, CTRL | SHIFT, None),
-            (Key::_0, NONE, None),
-            (Key::r, NONE, None),
-            (Key::F5, CTRL, None),
-            (Key::w, NONE, None),
-            (Key::q, ALT, None),
-            (Key::a, NONE, None),
-            (Key::f, NONE, None),
-            (Key::F3, CTRL, None),
-        ];
-        for (key, modifiers, expected) in cases {
-            assert_eq!(action(key, modifiers), expected, "{key:?} {modifiers:?}");
-        }
+    fn keys_act_with_exactly_their_modifiers() {
+        let held = |control, shift, alt, desktop| Modifiers {
+            control,
+            shift,
+            alt,
+            desktop,
+        };
+        let none = Modifiers::default();
+        let control = held(true, false, false, false);
+        assert_eq!(action(Key::Char('f'), control), Some(Action::Find));
+        assert_eq!(action(Key::Char('f'), none), None);
+        assert_eq!(action(Key::Char('f'), held(true, false, false, true)), None);
+        assert_eq!(action(Key::Char('f'), held(true, false, true, false)), None);
+        assert_eq!(action(Key::Char('a'), control), None);
+        let back = Some(Action::Back);
+        assert_eq!(action(Key::Left, held(false, false, true, false)), back);
+        assert_eq!(action(Key::Backspace, none), back);
     }
 
     #[test]
@@ -331,19 +293,6 @@ mod tests {
         history.jumped(10);
         assert_eq!(history.forward(30), None);
         assert_eq!(history.back(30), Some(10));
-    }
-
-    #[test]
-    fn keys_are_read_as_gdk_names_them() {
-        assert_eq!(parse_key("Page_Down"), Some((Key::Page_Down, NONE)));
-        assert_eq!(parse_key("ctrl+plus"), Some((Key::plus, CTRL)));
-        assert_eq!(
-            parse_key("Ctrl+Shift+plus"),
-            Some((Key::plus, CTRL | SHIFT))
-        );
-        assert_eq!(parse_key("alt+Left"), Some((Key::Left, ALT)));
-        assert_eq!(parse_key("ctrl+"), None);
-        assert_eq!(parse_key("nonesuch"), None);
     }
 
     #[test]

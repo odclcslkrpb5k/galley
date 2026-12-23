@@ -12,14 +12,14 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
-use crate::highlighting::HighlightCounts;
 use crate::images::ImageCounts;
 use crate::probe::Probe;
-use crate::render::highlight::CodeSource;
-use crate::render::image::ImageInfo;
-use crate::render::paint::LeafPaint;
 use galley_core::model::anchor_name;
 use galley_core::units::{CodeBlockId, LeafId};
+use galley_view::highlight::CodeSource;
+use galley_view::highlighting::HighlightCounts;
+use galley_view::image::ImageInfo;
+use galley_view::paint::LeafPaint;
 
 /// A loaded document, as the view takes it.
 #[derive(Debug)]

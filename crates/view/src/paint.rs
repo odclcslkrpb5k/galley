@@ -27,9 +27,9 @@ use galley_core::units::{
     CodeBlockId, ContextId, DetailsId, FootnoteId, ImageId, LeafId, LinkId, RowNo, TableId,
 };
 
-use super::highlight::{self, CodeSpan, TokenClass};
-use super::image::{ImageInfo, ImageSource};
-use super::table::{CellPaint, ColumnSample, RowPaint, TablePaint};
+use crate::highlight::{self, CodeSpan, TokenClass};
+use crate::image::{ImageInfo, ImageSource};
+use crate::table::{CellPaint, ColumnSample, RowPaint, TablePaint};
 
 /// Indent per container level, in em.
 const QUOTE_INDENT: f64 = 1.0;
@@ -65,44 +65,45 @@ const PIECE_CELLS: usize = 64;
 const SAMPLE_ROWS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct LeafPaint {
+pub struct LeafPaint {
     /// The index of the document leaf this paints, or part of.
-    pub(crate) source: usize,
-    pub(crate) text: String,
-    pub(crate) attrs: Vec<TextAttr>,
-    pub(crate) links: Vec<LinkSpan>,
+    pub source: usize,
+    pub text: String,
+    pub attrs: Vec<TextAttr>,
+    pub links: Vec<LinkSpan>,
     /// Set for a piece of a table, whose text is in its cells (`text` is empty).
-    pub(crate) table: Option<TablePaint>,
+    pub table: Option<TablePaint>,
     /// Set for code in a named language: where its text is in its block, for highlighting.
-    pub(crate) code: Option<CodeSpan>,
+    pub code: Option<CodeSpan>,
     /// Set for every piece of a code block (named language or not): the block its copy button
     /// copies.
-    pub(crate) code_block: Option<CodeBlockId>,
-    pub(crate) font: FontRole,
-    pub(crate) align: Align,
+    pub code_block: Option<CodeBlockId>,
+    pub font: FontRole,
+    pub align: Align,
     /// Distance of the text from the left margin.
     pub(crate) indent_em: f64,
     /// Space above and below the leaf's box, outside any background.
-    pub(crate) gap_above_em: f64,
-    pub(crate) gap_below_em: f64,
+    pub gap_above_em: f64,
+    pub gap_below_em: f64,
     /// Space between the background's edge and the text, above and below.
     pub(crate) pad_above_em: f64,
     pub(crate) pad_below_em: f64,
-    pub(crate) background: Option<Fill>,
+    pub background: Option<Fill>,
     pub(crate) decorations: Vec<Decoration>,
     /// The images in it (its text's, or its cells'), in order: the view loads them when the
     /// paint is drawn.
-    pub(crate) images: Vec<ImageId>,
+    pub images: Vec<ImageId>,
     /// The `<details>` this is inside (by id), shown only while all of them are open; a
     /// summary is not inside its own.
-    pub(crate) details: Vec<DetailsId>,
+    pub details: Vec<DetailsId>,
     /// The `<details>` whose summary this is: clicking it opens or closes them.
-    pub(crate) summary_of: Option<DetailsId>,
+    pub summary_of: Option<DetailsId>,
 }
 
 impl LeafPaint {
     /// Whether anything in it is a link: its text, a table cell's, or a marker.
-    pub(crate) fn has_links(&self) -> bool {
+    #[must_use]
+    pub fn has_links(&self) -> bool {
         !self.links.is_empty()
             || self.table.as_ref().is_some_and(|table| {
                 table
@@ -117,7 +118,8 @@ impl LeafPaint {
     }
 
     /// Unstyled text in a font, with no box around it.
-    pub(crate) fn plain(text: &str, font: FontRole, attrs: Vec<TextAttr>) -> Self {
+    #[must_use]
+    pub fn plain(text: &str, font: FontRole, attrs: Vec<TextAttr>) -> Self {
         Self {
             source: 0,
             text: text.to_owned(),
@@ -144,23 +146,23 @@ impl LeafPaint {
 
 /// An attribute over bytes `start..end` of the paint's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TextAttr {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) kind: AttrKind,
+pub struct TextAttr {
+    pub start: usize,
+    pub end: usize,
+    pub kind: AttrKind,
 }
 
 /// A link over bytes `start..end` of a paint's (or cell's) text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LinkSpan {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) target: Target,
+pub struct LinkSpan {
+    pub start: usize,
+    pub end: usize,
+    pub target: Target,
 }
 
 /// Where a link goes, as far as the document alone can tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Target {
+pub enum Target {
     /// A leaf of this document: a heading or `<a id>`, a footnote, or back to the reference.
     Leaf(LeafId),
     /// A `#fragment` that names nothing in this document.
@@ -177,7 +179,8 @@ pub(crate) enum Target {
 
 impl AttrKind {
     /// The image, for an `Image` attribute.
-    pub(crate) fn image(self) -> Option<ImageId> {
+    #[must_use]
+    pub fn image(self) -> Option<ImageId> {
         match self {
             Self::Image(image) => Some(image),
             Self::Bold
@@ -199,7 +202,8 @@ impl AttrKind {
 
 impl Target {
     /// A one-word description, for the probe's report: `leaf:3`, `uri:https://...`.
-    pub(crate) fn label(&self) -> String {
+    #[must_use]
+    pub fn label(&self) -> String {
         match self {
             Self::Leaf(leaf) => format!("leaf:{}", leaf.index()),
             Self::Missing(name) => format!("missing:{name}"),
@@ -213,7 +217,7 @@ impl Target {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AttrKind {
+pub enum AttrKind {
     Bold,
     Italic,
     Strikethrough,
@@ -236,7 +240,7 @@ pub(crate) enum AttrKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FontRole {
+pub enum FontRole {
     Body,
     Heading(HeadingLevel),
     Code,
@@ -244,7 +248,8 @@ pub(crate) enum FontRole {
 
 impl FontRole {
     /// Size relative to the body font, as GitHub's stylesheet has it.
-    pub(crate) fn scale(self) -> f64 {
+    #[must_use]
+    pub fn scale(self) -> f64 {
         match self {
             Self::Body => 1.0,
             Self::Code => 0.85,
@@ -261,7 +266,7 @@ impl FontRole {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Fill {
+pub enum Fill {
     Code,
 }
 
@@ -293,13 +298,14 @@ pub(crate) enum Decoration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BarColor {
+pub enum BarColor {
     Quote,
     Alert(AlertKind),
 }
 
 /// The first paint of document leaf `leaf` (paints are in leaf order).
-pub(crate) fn first_paint_of(paints: &[LeafPaint], leaf: usize) -> Option<usize> {
+#[must_use]
+pub fn first_paint_of(paints: &[LeafPaint], leaf: usize) -> Option<usize> {
     let at = paints.partition_point(|paint| paint.source < leaf);
     paints
         .get(at)
@@ -309,7 +315,8 @@ pub(crate) fn first_paint_of(paints: &[LeafPaint], leaf: usize) -> Option<usize>
 
 /// Each anchor's name (a heading's slug, an `<a id>`) and the leaf it names. The first of a
 /// name wins, as in a browser. Looked up with `model::anchor_name`, like `Document::anchor_leaf`.
-pub(crate) fn anchor_leaves(doc: &Document) -> HashMap<String, LeafId> {
+#[must_use]
+pub fn anchor_leaves(doc: &Document) -> HashMap<String, LeafId> {
     let mut anchors = HashMap::new();
     for anchor in doc.anchors() {
         anchors
@@ -324,7 +331,8 @@ const MAX_ATTRIBUTE_PX: u32 = 16_384;
 
 /// The document's images: alt text, size attributes, and where each comes from (only http,
 /// https and relative paths are ever loaded).
-pub(crate) fn image_infos(doc: &Document) -> Vec<ImageInfo> {
+#[must_use]
+pub fn image_infos(doc: &Document) -> Vec<ImageInfo> {
     doc.images()
         .iter()
         .map(|image| {
@@ -371,7 +379,8 @@ pub(crate) fn details_open(doc: &Document) -> Vec<bool> {
 }
 
 /// The paints of every leaf, in order.
-pub(crate) fn paint_document(doc: &Document) -> Vec<LeafPaint> {
+#[must_use]
+pub fn paint_document(doc: &Document) -> Vec<LeafPaint> {
     let leaves: Vec<_> = doc.leaves_with_ids().collect();
     let mut painter = Painter {
         doc,

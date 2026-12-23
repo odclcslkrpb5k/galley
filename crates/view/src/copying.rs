@@ -11,15 +11,24 @@ use galley_core::Document;
 use galley_core::model::Inlines;
 use galley_core::units::{CodeBlockId, TableId};
 
-use crate::render::paint::{AttrKind, FontRole, LeafPaint, TextAttr};
-use crate::render::table::RowPaint;
-use crate::render::text::TextPoint;
+use crate::paint::{AttrKind, FontRole, LeafPaint, TextAttr};
+use crate::table::RowPaint;
+
+/// Where a point falls in a laid-out leaf's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TextPoint {
+    /// For a table piece: the row (of the piece's rows) and cell the point is in.
+    pub row: Option<usize>,
+    pub cell: Option<usize>,
+    /// The byte of the text (a table's: the cell's) under the point, if a character is there.
+    pub byte: Option<usize>,
+}
 
 /// A menu item: its label and the text it copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Choice {
-    pub(crate) label: &'static str,
-    pub(crate) text: String,
+pub struct Choice {
+    pub label: &'static str,
+    pub text: String,
 }
 
 pub(crate) const COPY_CODE: &str = "Copy code";
@@ -32,17 +41,18 @@ pub(crate) const COPY_TABLE: &str = "Copy table";
 
 /// What is under the pointer in a paint, as the view found it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Under {
-    pub(crate) point: TextPoint,
+pub struct Under {
+    pub point: TextPoint,
     /// The address of the link there, ready to paste (a URL, or a path made absolute).
-    pub(crate) link: Option<String>,
+    pub link: Option<String>,
     /// The address of the image there.
-    pub(crate) image: Option<String>,
+    pub image: Option<String>,
 }
 
 /// The texts of the document's code blocks, by `CodeBlockId`: a code block's paints are pieces
 /// of it, and a piece may be cut inside a very long line, so its text is kept whole.
-pub(crate) fn code_texts(doc: &Document) -> Vec<String> {
+#[must_use]
+pub fn code_texts(doc: &Document) -> Vec<String> {
     doc.code_blocks()
         .iter()
         .map(|block| block.text().to_owned())
@@ -50,7 +60,8 @@ pub(crate) fn code_texts(doc: &Document) -> Vec<String> {
 }
 
 /// The paints of each code block (a block's pieces are consecutive).
-pub(crate) fn code_block_ranges(paints: &[LeafPaint]) -> HashMap<CodeBlockId, Range<usize>> {
+#[must_use]
+pub fn code_block_ranges(paints: &[LeafPaint]) -> HashMap<CodeBlockId, Range<usize>> {
     let mut ranges: HashMap<CodeBlockId, Range<usize>> = HashMap::new();
     for (index, paint) in paints.iter().enumerate() {
         if let Some(block) = paint.code_block {
@@ -64,7 +75,8 @@ pub(crate) fn code_block_ranges(paints: &[LeafPaint]) -> HashMap<CodeBlockId, Ra
 }
 
 /// A code block's text, as its copy button copies it: without the final newline.
-pub(crate) fn block_text(code_texts: &[String], block: CodeBlockId) -> Option<String> {
+#[must_use]
+pub fn block_text(code_texts: &[String], block: CodeBlockId) -> Option<String> {
     let text = code_texts.get(block.index())?;
     Some(text.strip_suffix('\n').unwrap_or(text).to_owned())
 }
@@ -72,7 +84,7 @@ pub(crate) fn block_text(code_texts: &[String], block: CodeBlockId) -> Option<St
 /// What the menu offers at a point of paint `paint`, most specific first: the inline code or
 /// code block, the link, the image, then the paragraph or heading, or the table row and table.
 /// Choices with nothing to copy are left out.
-pub(crate) fn choices(
+pub fn choices(
     paints: &[LeafPaint],
     paint: usize,
     under: &Under,
@@ -172,7 +184,7 @@ fn shown(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::paint::paint_document;
+    use crate::paint::paint_document;
 
     fn load(markdown: &str) -> (Vec<LeafPaint>, Vec<String>) {
         let doc = galley_core::load(markdown.as_bytes());

@@ -10,15 +10,15 @@ use gtk::subclass::prelude::*;
 use gtk::{glib, gsk};
 
 use super::{DocumentView, Hit, Message, graphene_rect};
-use crate::copying::{self, Choice, Under};
-use crate::links;
-use crate::render::geometry::Rect;
-use crate::render::image::ImageSource;
-use crate::render::paint::Target;
 use crate::render::text::{self, Palette};
 use crate::units;
 use galley_core::model::AlertKind;
 use galley_core::units::CodeBlockId;
+use galley_view::copying::{self, Choice, Under};
+use galley_view::geometry::Rect;
+use galley_view::image::ImageSource;
+use galley_view::links;
+use galley_view::paint::Target;
 
 /// The copy button's size and its distance from the code block's edges, in em.
 const BUTTON_EM: f64 = 1.6;

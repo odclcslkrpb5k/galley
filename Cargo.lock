@@ -347,13 +347,11 @@ name = "galley"
 version = "0.1.0"
 dependencies = [
  "galley-core",
+ "galley-view",
  "gtk4",
  "pangocairo",
  "rustls",
- "serde_json",
- "syntect",
  "thiserror",
- "two-face",
  "ureq",
 ]
 
@@ -369,6 +367,17 @@ dependencies = [
 [[package]]
 name = "galley-lint-canary"
 version = "0.1.0"
+
+[[package]]
+name = "galley-view"
+version = "0.1.0"
+dependencies = [
+ "galley-core",
+ "serde_json",
+ "syntect",
+ "thiserror",
+ "two-face",
+]
 
 [[package]]
 name = "gdk-pixbuf"

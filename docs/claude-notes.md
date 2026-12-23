@@ -400,6 +400,13 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   that toolkit's session. Proposed only: nothing starts before the user says so in this session.
 - 2026-12-23: Stage 0 run at the user's word: paranoid-ui shows a line 42 ms sooner than Galley (136
   against 178), below the plan's 50. Stopped there, for the user to decide. Found on the way: Galley's
-  `WM_CLASS` is empty (not fixed yet).
+  `WM_CLASS` is empty (fixed the same day, below).
 - 2026-12-23: Stage 0 repeated with paranoid-ui b8d7bbd, which remembers its fonts: 66 and 78 ms sooner
   than Galley, so the mark of 50 is met. Stages 1 and 2 wait for the user.
+- 2026-12-23: Stage 1 of the paranoid-ui plan, approved by the user: `crates/view` (`galley-view`) holds
+  everything that needs no toolkit; the app keeps text layout, the height worker, textures, window and
+  probe. The gate checks both libraries' whole dependency trees for GTK (Engineer; planted pangocairo
+  was caught). The floor of `galley::bin/galley` went from 181 to 40 because 141 tests moved to
+  `galley-view` (142 with a new one). The old table of GDK keys is kept as it was, in `app/src/keys.rs`.
+- 2026-12-23: The window's class was empty: `gtk::init` alone sets no program name. `glib::set_prgname`
+  now gives "galley", as the desktop file's `StartupWMClass`; smoke compares the two (Engineer).

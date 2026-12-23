@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use gtk::prelude::FontMapExt as _;
 
-use super::image::ImageTable;
-use super::paint::LeafPaint;
 use super::text::{ColumnWidths, Palette, TextSetup, Typesetter};
+use galley_view::image::ImageTable;
+use galley_view::paint::LeafPaint;
 
 /// Most leaves per batch, and most time a batch may take: a newer job (a resize) waits for the
 /// batch in progress, and a table piece is dozens of layouts, so a count alone could make that

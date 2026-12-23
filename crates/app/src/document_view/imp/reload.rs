@@ -20,7 +20,7 @@ use gtk::{gio, glib};
 use super::DocumentView;
 use super::notice::Message;
 use crate::document_view::{Opened, Start};
-use crate::loading::{self, LoadError, Loaded};
+use galley_view::loading::{self, LoadError, Loaded};
 
 /// After an event that ends a save (closed, created, renamed in, deleted).
 const SETTLE: Duration = Duration::from_millis(200);

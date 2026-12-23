@@ -12,11 +12,11 @@ use std::collections::HashMap;
 use galley_core::Document;
 use galley_core::units::CodeBlockId;
 
-use super::paint::{AttrKind, TextAttr};
+use crate::paint::{AttrKind, TextAttr};
 
 /// What a token is, as GitHub's colours tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum TokenClass {
+pub enum TokenClass {
     Comment,
     Keyword,
     String,
@@ -39,32 +39,32 @@ pub(crate) enum TokenClass {
 
 /// A run of a code block's text, `start..end` in bytes of the block's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Token {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) class: TokenClass,
+pub struct Token {
+    pub start: usize,
+    pub end: usize,
+    pub class: TokenClass,
 }
 
 /// Where a code paint's text is in its block: it starts `start` bytes into the block's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CodeSpan {
-    pub(crate) block: CodeBlockId,
-    pub(crate) start: usize,
+pub struct CodeSpan {
+    pub block: CodeBlockId,
+    pub start: usize,
 }
 
 /// How to highlight a block: the name to look its grammar up by, and whether it is a shell
 /// session (only the commands after a `$ ` or `% ` prompt are shell; the rest is output).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Language {
-    pub(crate) name: String,
+    pub name: String,
     pub(crate) session: bool,
 }
 
 /// A code block to highlight: its language and text.
 #[derive(Debug, Clone)]
-pub(crate) struct CodeSource {
+pub struct CodeSource {
     pub(crate) language: Language,
-    pub(crate) text: String,
+    pub text: String,
 }
 
 /// Most tokens coloured in one paint; the rest of it is plain. Each is a Pango attribute, and
@@ -145,26 +145,27 @@ pub(crate) fn code_sources(doc: &Document) -> HashMap<CodeBlockId, CodeSource> {
 
 /// The tokens found so far in each block, in order: a block is highlighted from its start.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Highlights {
+pub struct Highlights {
     blocks: HashMap<CodeBlockId, Vec<Token>>,
 }
 
 impl Highlights {
     /// Adds tokens found after those already there.
-    pub(crate) fn extend(&mut self, block: CodeBlockId, tokens: Vec<Token>) {
+    pub fn extend(&mut self, block: CodeBlockId, tokens: Vec<Token>) {
         let found = self.blocks.entry(block).or_default();
         let after = found.last().map_or(0, |last| last.end);
         found.extend(tokens.into_iter().filter(|token| token.start >= after));
     }
 
     /// The tokens found in `block`.
-    pub(crate) fn tokens(&self, block: CodeBlockId) -> &[Token] {
+    pub fn tokens(&self, block: CodeBlockId) -> &[Token] {
         self.blocks.get(&block).map_or(&[], Vec::as_slice)
     }
 
     /// Colour attributes for `len` bytes of text at `code`, relative to that text: at most
     /// `MAX_PAINT_TOKENS`.
-    pub(crate) fn attrs(&self, code: CodeSpan, len: usize) -> Vec<TextAttr> {
+    #[must_use]
+    pub fn attrs(&self, code: CodeSpan, len: usize) -> Vec<TextAttr> {
         let Some(tokens) = self.blocks.get(&code.block) else {
             return Vec::new();
         };

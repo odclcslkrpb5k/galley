@@ -10,9 +10,9 @@ use gtk::subclass::prelude::*;
 use gtk::{glib, graphene, gsk, pango};
 
 use super::{DocumentView, OpenError};
-use crate::loading::LoadError;
 use crate::output::report_error;
 use crate::units;
+use galley_view::loading::LoadError;
 
 /// How long a notice stays.
 const NOTICE_FOR: Duration = Duration::from_secs(6);

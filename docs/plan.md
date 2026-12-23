@@ -48,7 +48,7 @@ Wall-clock numbers are reports (noisy). Work counters are deterministic and gate
 - `syntect` 5.3 (`parsing`, `regex-fancy`: fancy-regex, pure Rust, rather than Oniguruma in C)
   with `two-face` 0.5.2, bat 0.26.1's grammars (syntect's own 75 lack TOML, TypeScript,
   Dockerfile, fish, Nix), for syntax highlighting (M5). Parsing only: the colours are ours.
-  two-face is a build and test dependency: `crates/app/build.rs` builds the shipped set from
+  two-face is a build and test dependency: `crates/view/build.rs` builds the shipped set from
   its 213 grammars less 20 whose licences forbid it (§7, "Licences"), 193 in all.
 
 ## 3. Repository layout
@@ -75,7 +75,8 @@ scripts/gate-steps      the gate's container steps; check-boundaries, check-test
                         lint-canary are its helpers; gen-fixtures and fetch-corpus make test data
 .githooks/pre-push      refuses a push whose tree has no gate stamp (§8)
 crates/core/            galley-core: library; no GTK, no I/O
-crates/app/             galley: binary; GTK adapter layer
+crates/view/            galley-view: library; what is shown, up to the toolkit; no GTK
+crates/app/             galley: binary; GTK: text layout, height worker, textures, window, probe
 crates/lint-canary/     one line per configured lint; the gate checks each one fires (§7)
 crates/core/tests/data/ spec.txt + extensions.txt (from M1) (cmark-gfm, CC-BY-SA 4.0, with LICENSE and
                         attribution), README corpus + GitHub-rendered HTML (§9),
@@ -87,19 +88,23 @@ data/                   galley.desktop.in, and the icon io.github.odclcslkrpb5k.
 docs/logo/              the logo (icon and "Galley" in Source Code Pro SemiBold, as outlines),
                         light and dark, for the README; social-preview.{svg,png}, 1280 x 640,
                         for GitHub's Settings (uploaded by hand: there is no API for it)
-crates/app/build.rs     the shipped grammar set; grammars-excluded.txt lists those left out (§7)
+crates/view/build.rs     the shipped grammar set; grammars-excluded.txt lists those left out (§7)
 ```
 
 ### Crate boundaries
 
 - `core` takes bytes, returns a `Document`. No GTK, Pango, GLib or file I/O.
 - comrak is confined to **one private module** (`core::parse`). The gate fails if `comrak`
-  appears in any other file under `crates/core/src` or anywhere in `crates/app` (Engineer;
+  appears in any other file under `crates/core/src` or anywhere in `crates/view` or `crates/app` (Engineer;
   cargo-deny `wrappers = ["galley-core"]` additionally refuses a direct comrak dependency
-  from `app`). The red-team showed the earlier "Eliminate" label was overstated: `wrappers` only
+  from the others). The red-team showed the earlier "Eliminate" label was overstated: `wrappers` only
   checks direct dependents, and `core` could re-export comrak types.
-- syntect and two-face are confined to `app/src/highlighting.rs`, the same way (Engineer:
+- syntect and two-face are confined to `view/src/highlighting.rs`, the same way (Engineer:
   `scripts/check-boundaries`).
+- **`view` names no toolkit** (2026-12-23, docs/paranoid-ui-plan.md stage 1): paints, geometry,
+  positions, code colours, copying, finding, links, keys, options and loading, for any viewer. The gate
+  fails if GTK, GLib, Pango or cairo is anywhere in the dependency tree of `core` or `view` (Engineer:
+  `check-boundaries`). `navigation` has keys of its own; `app/src/keys.rs` turns GDK's into them.
 - `anyhow` banned in `deny.toml` (Engineer).
 
 ## 4. Architecture
@@ -388,7 +393,7 @@ added later without changing the model.
 
 ### As built in M6, and why
 
-- **Keys** (`navigation.rs`, pure and tested; listed in `--help`): Up and Down scroll three
+- **Keys** (`view/src/navigation.rs`, pure and tested, and `app/src/keys.rs` for GDK; listed in `--help`): Up and Down scroll three
   lines, Page Up/Down and Space/Shift+Space a page less two lines, Home/End and Ctrl+Home/End
   the ends, Alt+Left and Backspace go back after a link inside the document, Ctrl+R and F5
   reload, Ctrl+W and Ctrl+Q close; with Super, Hyper or Meta held none is ours. A key scroll
@@ -758,13 +763,13 @@ The project is MIT (user decision, 2026-10-13, on making the repository public).
       ARM Assembly, which two-face does not ship);
     - three that do have licences, missed for spelling (`LICENCE`) or for being stated in the
       README (jq, strace MIT; Go mod WTFPL). Their notices, which bat's listing lacks, are in
-      `crates/app/grammar-notices-extra.md`.
+      `crates/view/grammar-notices-extra.md`.
     - Racket: no licence at the commit bat ships. Its repository gained an MIT licence in
       2026-09, with a rewrite by a new maintainer, which does not evidently cover the old
       grammar, so it is left out with the others.
 
     `build.rs` leaves the 20 grammars of these eight packages out of the shipped set
-    (`crates/app/grammars-excluded.txt`, with each one's reason). It renumbers the
+    (`crates/view/grammars-excluded.txt`, with each one's reason). It renumbers the
     cross-grammar references after them, and points references into them at a stand-in:
     CSS for Less, else Plain Text.
 - **Controls (Engineer):**
@@ -777,7 +782,7 @@ The project is MIT (user decision, 2026-10-13, on making the repository public).
   crate linked into the binary, from `cargo tree` (normal dependencies on x86_64 Linux;
   two-face, build-only, is not one), with its package's licence and NOTICE files, identical
   texts once. It also holds the shipped grammars' notices: bat's listing, written by build.rs,
-  and `crates/app/grammar-notices-extra.md` for the two the listing lacks (jq, strace). The
+  and `crates/view/grammar-notices-extra.md` for the two the listing lacks (jq, strace). The
   gate fails if the committed file is not what would be generated (Engineer). Releases
   include it, and `--licenses` prints LICENSE and it (embedded at build time).
 

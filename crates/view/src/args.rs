@@ -4,11 +4,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::appearance::Theme;
 use crate::navigation;
-use crate::renderer::Renderer;
 
-pub(crate) const USAGE: &str = "\
+pub const USAGE: &str = "\
 usage: galley [OPTIONS] [--] [FILE]
 
 With no FILE, the window waits for one: drop a Markdown file on it, or press Ctrl+O.
@@ -81,24 +79,41 @@ keys:
   Ctrl+W, Ctrl+Q            close";
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Args {
-    pub(crate) file: Option<PathBuf>,
+pub struct Args {
+    pub file: Option<PathBuf>,
     /// Where to open the file: a heading's or `<a id>`'s name.
-    pub(crate) anchor: Option<String>,
+    pub anchor: Option<String>,
     /// Fetch no remote images.
-    pub(crate) offline: bool,
-    pub(crate) theme: Theme,
+    pub offline: bool,
+    pub theme: Theme,
     /// Text size, as a factor.
-    pub(crate) zoom: f64,
-    pub(crate) mode: Mode,
+    pub zoom: f64,
+    pub mode: Mode,
     /// `None`: not given (see `renderer::env_changes`).
-    pub(crate) renderer: Option<Renderer>,
-    pub(crate) startup: Startup,
-    pub(crate) probe: ProbeArgs,
+    pub renderer: Option<Renderer>,
+    pub startup: Startup,
+    pub probe: ProbeArgs,
+}
+
+/// The value of `--theme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// As the desktop says.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// The value of `--renderer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renderer {
+    Cairo,
+    Gl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub enum Mode {
     Document,
     /// No FILE: the logo, and a window waiting for a file to be dropped or chosen.
     Welcome,
@@ -113,7 +128,7 @@ pub(crate) enum Mode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Startup {
+pub enum Startup {
     Application,
     PlainInit,
 }
@@ -123,41 +138,41 @@ pub(crate) enum Startup {
     clippy::struct_excessive_bools,
     reason = "independent measurement switches, each its own option"
 )]
-pub(crate) struct ProbeArgs {
-    pub(crate) exit_after_first_frame: bool,
-    pub(crate) bench_scroll: bool,
-    pub(crate) check_heights: bool,
-    pub(crate) no_prepare: bool,
+pub struct ProbeArgs {
+    pub exit_after_first_frame: bool,
+    pub bench_scroll: bool,
+    pub check_heights: bool,
+    pub no_prepare: bool,
     /// Spawn time since the Unix epoch, as passed by scripts/bench-startup.
-    pub(crate) t0: Option<Duration>,
-    pub(crate) screenshot: Option<PathBuf>,
+    pub t0: Option<Duration>,
+    pub screenshot: Option<PathBuf>,
     /// A point of the window, in whole pixels, to report the link at after the first frame.
-    pub(crate) link_at: Option<(i32, i32)>,
+    pub link_at: Option<(i32, i32)>,
     /// A point to click after the first frame.
-    pub(crate) click_at: Option<(i32, i32)>,
+    pub click_at: Option<(i32, i32)>,
     /// Wait until no image is loading before reporting.
-    pub(crate) wait_images: bool,
+    pub wait_images: bool,
     /// Highlight all code, and wait until it is before reporting or checking heights.
-    pub(crate) wait_highlights: bool,
+    pub wait_highlights: bool,
     /// GDK key names (`Page_Down`, `ctrl+plus`) to press after the first frame.
-    pub(crate) press: Vec<String>,
+    pub press: Vec<String>,
     /// A file whose contents are written over the document after the first frame.
-    pub(crate) rewrite_with: Option<PathBuf>,
+    pub rewrite_with: Option<PathBuf>,
     /// Report the view's state this long after the first frame.
-    pub(crate) report_after: Option<Duration>,
+    pub report_after: Option<Duration>,
     /// A file opened after the first frame as a dropped one is.
-    pub(crate) drop: Option<PathBuf>,
+    pub drop: Option<PathBuf>,
     /// A point to report the copy menu's items at, and the item to copy.
-    pub(crate) menu_at: Option<(i32, i32)>,
-    pub(crate) copy: Option<usize>,
+    pub menu_at: Option<(i32, i32)>,
+    pub copy: Option<usize>,
     /// Where to write the clipboard's text once the probe has acted.
-    pub(crate) clipboard_to: Option<PathBuf>,
+    pub clipboard_to: Option<PathBuf>,
     /// Text to type into the find bar after the first frame.
-    pub(crate) find: Option<String>,
+    pub find: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum UsageError {
+pub enum UsageError {
     #[error("unknown option {0}")]
     UnknownOption(String),
     #[error("an option is not valid UTF-8")]
@@ -184,7 +199,10 @@ pub(crate) enum UsageError {
 }
 
 /// Parses the arguments after the program name.
-pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageError> {
+///
+/// # Errors
+/// An option that is unknown or has a value it cannot take, or a second FILE.
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageError> {
     let mut file = None;
     let mut anchor = None;
     let mut offline = false;

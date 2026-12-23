@@ -23,12 +23,12 @@ use gtk::gdk_pixbuf;
 use gtk::glib;
 use gtk::prelude::*;
 
-use crate::links;
-use crate::render::image::{
+use galley_view::image::{
     ImageInfo, ImageSource, ImageTable, decode_size, premultiplied_bgra, too_many_pixels,
 };
-use crate::render::paint::LeafPaint;
-use crate::render::sniff::{Format, Sniffed, sniff};
+use galley_view::links;
+use galley_view::paint::LeafPaint;
+use galley_view::sniff::{Format, Sniffed, sniff};
 
 /// Threads loading at once: enough for a README's row of badges, few enough to be polite.
 const THREADS: usize = 4;
@@ -787,8 +787,8 @@ mod tests {
     #[test]
     fn a_reloaded_gallery_keeps_remote_images_it_has_shown() {
         let doc = galley_core::load(b"![a](https://x.org/a.png) ![b](local.png)\n");
-        let paints = crate::render::paint::paint_document(&doc);
-        let infos = || crate::render::paint::image_infos(&doc);
+        let paints = galley_view::paint::paint_document(&doc);
+        let infos = || galley_view::paint::image_infos(&doc);
         let file = Some(std::env::temp_dir().join("doc.md"));
         let mut old = Gallery::new(infos(), &paints, file.clone(), false, true);
         let [remote, local] = paints.first().expect("paragraph").images.as_slice() else {
@@ -800,9 +800,9 @@ mod tests {
         old.set(*local, ImageState::Ready(shown.texture.clone()));
         // The same document again: the remote image is shown at once, the local one loads.
         let doc = galley_core::load(b"New text.\n\n![b](local.png) ![a](https://x.org/a.png)\n");
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = galley_view::paint::paint_document(&doc);
         let mut new = Gallery::new(
-            crate::render::paint::image_infos(&doc),
+            galley_view::paint::image_infos(&doc),
             &paints,
             file,
             false,
@@ -817,7 +817,7 @@ mod tests {
         assert!(matches!(new.state(*local), Some(ImageState::Waiting)));
         // Offline, a remote image is not shown, adopted or not.
         let mut offline = Gallery::new(
-            crate::render::paint::image_infos(&doc),
+            galley_view::paint::image_infos(&doc),
             &paints,
             None,
             true,
@@ -835,8 +835,8 @@ mod tests {
         let markdown =
             "![a](dot.png) ![b](https://x.org/b.png) ![c](missing.png) ![d](#x) ![e](dot.png)\n";
         let doc = galley_core::load(markdown.as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
-        let infos = crate::render::paint::image_infos(&doc);
+        let paints = galley_view::paint::paint_document(&doc);
+        let infos = galley_view::paint::image_infos(&doc);
         let mut gallery = Gallery::new(infos, &paints, Some(dir.join("doc.md")), true, true);
         let paint = paints.first().expect("paragraph");
         let [first, remote, missing, fragment, again] = paint.images.as_slice() else {
@@ -877,12 +877,12 @@ mod tests {
         );
         assert_eq!(gallery.paints_of(*first), &[0]);
         // Online, the remote image is wanted.
-        let infos = crate::render::paint::image_infos(&doc);
+        let infos = galley_view::paint::image_infos(&doc);
         let mut online = Gallery::new(infos, &paints, None, false, true);
         online.want(paint);
         assert!(matches!(online.state(*remote), Some(ImageState::Wanted)));
         // Disabled (--check-heights), nothing is wanted.
-        let infos = crate::render::paint::image_infos(&doc);
+        let infos = galley_view::paint::image_infos(&doc);
         let mut quiet = Gallery::new(infos, &paints, None, false, false);
         assert!(!quiet.want(paint));
         assert!(matches!(quiet.state(*remote), Some(ImageState::Waiting)));
@@ -896,8 +896,8 @@ mod tests {
         // 3 × 2 pixels: 24 bytes decoded.
         std::fs::write(dir.join("dot.png"), sized_png(3, 2)).expect("write");
         let doc = galley_core::load(b"text\n\n![a](dot.png)\n\n![b](dot.png)\n");
-        let paints = crate::render::paint::paint_document(&doc);
-        let infos = crate::render::paint::image_infos(&doc);
+        let paints = galley_view::paint::paint_document(&doc);
+        let infos = galley_view::paint::image_infos(&doc);
         let mut gallery = Gallery::new(infos, &paints, Some(dir.join("doc.md")), true, true);
         for paint in &paints {
             gallery.want(paint);
@@ -921,9 +921,9 @@ mod tests {
     #[test]
     fn loads_past_the_deadline_fail() {
         let doc = galley_core::load(b"![a](https://example.invalid/a.png)\n");
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = galley_view::paint::paint_document(&doc);
         let mut gallery = Gallery::new(
-            crate::render::paint::image_infos(&doc),
+            galley_view::paint::image_infos(&doc),
             &paints,
             None,
             false,

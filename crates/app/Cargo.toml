@@ -9,23 +9,12 @@ license.workspace = true
 
 [dependencies]
 galley-core.workspace = true
+galley-view.workspace = true
 gtk.workspace = true
 pangocairo.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
 rustls.workspace = true
-syntect.workspace = true
-
-# build.rs builds the grammar set from two-face's, less grammars whose licences do not allow
-# shipping them (grammars-excluded.txt); two-face itself is never linked into the binary.
-[build-dependencies]
-syntect.workspace = true
-two-face.workspace = true
-serde_json.workspace = true
-
-[dev-dependencies]
-# The tests compare every grammar kept with two-face's own.
-two-face.workspace = true
 
 [lints]
 workspace = true

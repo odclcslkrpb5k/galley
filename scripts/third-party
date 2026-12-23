@@ -8,7 +8,7 @@ Runs in the build container (entering it by itself) after the release build. The
 binary (normal dependencies on x86_64 Linux, from `cargo tree`), each with the licence and
 NOTICE files of its package; identical texts are printed once, with the crates that carry
 them. The grammars are those shipped (build.rs writes their listing) and the notices that
-listing lacks (crates/app/grammar-notices-extra.md). GTK and the other system libraries are
+listing lacks (crates/view/grammar-notices-extra.md). GTK and the other system libraries are
 linked dynamically and not distributed with the binary.
 """
 
@@ -59,11 +59,11 @@ def licence_texts(directory):
 
 
 def grammars():
-    built = glob.glob(str(TARGET / "release/build/galley-*/out/grammar-notices.md"))
+    built = glob.glob(str(TARGET / "release/build/galley-view-*/out/grammar-notices.md"))
     if not built:
         sys.exit("third-party: no grammar listing: build the release binary first")
     newest = max(built, key=os.path.getmtime)
-    extra = (ROOT / "crates/app/grammar-notices-extra.md").read_text()
+    extra = (ROOT / "crates/view/grammar-notices-extra.md").read_text()
     return Path(newest).read_text().strip() + "\n\n" + extra.strip() + "\n"
 
 
@@ -94,7 +94,7 @@ def notices():
         parts.append("```text\n" + text + "\n```\n")
     parts.append("## Syntax grammars\n")
     parts.append("From bat 0.26.1 through two-face 0.5.2; the grammars left out are listed, with why, "
-                 "in crates/app/grammars-excluded.txt.\n")
+                 "in crates/view/grammars-excluded.txt.\n")
     parts.append(grammars())
     return "\n".join(parts).rstrip() + "\n"
 

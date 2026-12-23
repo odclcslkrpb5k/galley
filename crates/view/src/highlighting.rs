@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 use galley_core::units::CodeBlockId;
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
 
-use crate::render::highlight::{CodeSource, Highlights, Token, TokenClass};
-use crate::render::paint::LeafPaint;
+use crate::highlight::{CodeSource, Highlights, Token, TokenClass};
+use crate::paint::LeafPaint;
 
 /// Code asked for beyond the end of a paint being laid out: about 400 lines, several screens.
 /// Asking only for what prefetch lays out had every scrolled-to code paint laid out twice,
@@ -91,7 +91,7 @@ const CLASSES: [(&str, TokenClass); 31] = [
 
 /// Why a block is shown plain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Plain {
+pub enum Plain {
     /// No grammar for its language (PowerShell).
     NoGrammar,
     /// Stopped at a line over `MAX_LINE_BYTES`.
@@ -107,11 +107,11 @@ pub(crate) enum Plain {
 /// Blocks highlighted to the end, with no grammar, stopped before the end, and being read, for
 /// the probe.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct HighlightCounts {
-    pub(crate) highlighted: usize,
-    pub(crate) no_grammar: usize,
-    pub(crate) stopped: usize,
-    pub(crate) pending: usize,
+pub struct HighlightCounts {
+    pub highlighted: usize,
+    pub no_grammar: usize,
+    pub stopped: usize,
+    pub pending: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +144,7 @@ struct Block {
 /// The document's highlighting, on the main thread: what each block needs, the tokens found so
 /// far, and the thread finding them.
 #[derive(Debug)]
-pub(crate) struct Highlighting {
+pub struct Highlighting {
     table: Rc<Highlights>,
     blocks: HashMap<CodeBlockId, Block>,
     /// The code, until the thread starts and takes it.
@@ -182,7 +182,8 @@ struct Reply {
 }
 
 impl Highlighting {
-    pub(crate) fn new(
+    #[must_use]
+    pub fn new(
         sources: HashMap<CodeBlockId, CodeSource>,
         paints: &[LeafPaint],
         enabled: bool,
@@ -230,7 +231,7 @@ impl Highlighting {
 
     /// Takes the colours of code `old` highlighted to the end, for the same language and text
     /// here: a reloaded file's unchanged code is neither read again nor shown plain meanwhile.
-    pub(crate) fn adopt(&mut self, old: &Self) {
+    pub fn adopt(&mut self, old: &Self) {
         let done: HashMap<u64, CodeBlockId> = old
             .blocks
             .iter()
@@ -253,13 +254,14 @@ impl Highlighting {
 
     /// The tokens found so far. `collect` adds to them through `Rc::make_mut`, which copies the
     /// whole table if anything else holds it: typesetters hold it only while laying out.
-    pub(crate) fn table(&self) -> &Rc<Highlights> {
+    #[must_use]
+    pub fn table(&self) -> &Rc<Highlights> {
         &self.table
     }
 
     /// Asks for a paint's code, and `READ_AHEAD` beyond, unless at least half that is already
     /// asked for (sent at the next `dispatch`).
-    pub(crate) fn want(&mut self, paint: &LeafPaint) {
+    pub fn want(&mut self, paint: &LeafPaint) {
         let Some(code) = paint.code else {
             return;
         };
@@ -282,7 +284,7 @@ impl Highlighting {
     }
 
     /// Asks for every block in full (`--wait-highlights`).
-    pub(crate) fn want_all(&mut self) {
+    pub fn want_all(&mut self) {
         if !self.enabled {
             return;
         }
@@ -300,7 +302,7 @@ impl Highlighting {
     /// Sends what was asked for, starting the thread the first time. Returns whether anything
     /// was sent. Never call this inside a frame: starting a thread is not free (the probe counts
     /// sends inside frames, and the smoke requires none).
-    pub(crate) fn dispatch(&mut self) -> bool {
+    pub fn dispatch(&mut self) -> bool {
         if self.wanted.is_empty() {
             return false;
         }
@@ -337,7 +339,7 @@ impl Highlighting {
     }
 
     /// Takes the tokens found since the last call. Returns the paints showing them.
-    pub(crate) fn collect(&mut self) -> Vec<usize> {
+    pub fn collect(&mut self) -> Vec<usize> {
         let mut affected = Vec::new();
         loop {
             let reply = match self.thread.as_ref().map(|thread| thread.replies.try_recv()) {
@@ -373,11 +375,12 @@ impl Highlighting {
     }
 
     /// Whether anything sent to the thread has not come back yet.
-    pub(crate) fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         self.blocks.values().any(Block::pending)
     }
 
-    pub(crate) fn counts(&self) -> HighlightCounts {
+    #[must_use]
+    pub fn counts(&self) -> HighlightCounts {
         let mut counts = HighlightCounts::default();
         for block in self.blocks.values() {
             match block.state {
@@ -783,7 +786,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::render::highlight::{ALIASES, Language, SESSIONS, code_sources, language};
+    use crate::highlight::{ALIASES, Language, SESSIONS, code_sources, language};
 
     fn source(name: &str, text: &str) -> CodeSource {
         CodeSource {
@@ -1227,7 +1230,7 @@ mod tests {
     #[test]
     fn the_job_with_least_left_steps_next() {
         let doc = galley_core::load(b"```rust\na\n```\n\n```rust\nb\n```\n");
-        let ids = crate::render::highlight::tests::block_ids(&doc);
+        let ids = crate::highlight::tests::block_ids(&doc);
         let (a, b) = (*ids.first().expect("a"), *ids.get(1).expect("b"));
         let long = source("rust", &"let x = 1;\n".repeat(1000));
         let syntaxes = syntaxes().expect("the grammars load");
@@ -1263,7 +1266,7 @@ mod tests {
     #[test]
     fn the_request_with_least_left_goes_first() {
         let doc = galley_core::load(b"```a\nx\n```\n\n```b\ny\n```\n");
-        let ids = crate::render::highlight::tests::block_ids(&doc);
+        let ids = crate::highlight::tests::block_ids(&doc);
         let (a, b) = (*ids.first().expect("a"), *ids.get(1).expect("b"));
         assert_eq!(nearest([(a, 900), (b, 30)].into_iter()), Some(b));
         assert_eq!(nearest([(b, 30), (a, 30)].into_iter()), Some(a));
@@ -1294,7 +1297,7 @@ mod tests {
         let markdown = "```rust\nfn a() {}\n```\n\n```nonesuch\nx\n```\n\n```\nplain\n```\n\n\
                         ```toml\n[x]\ny = 1\n```\n\n```rust\n```\n";
         let doc = galley_core::load(markdown.as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut highlighting = Highlighting::new(code_sources(&doc), &paints, true);
         highlighting.slow_base = UNHURRIED;
         // The empty block is done before anything is asked.
@@ -1348,7 +1351,7 @@ mod tests {
     fn a_paint_asks_for_code_ahead_of_it() {
         let code = "let x = 1;\n".repeat(5000);
         let doc = galley_core::load(format!("```rust\n{code}```\n").as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut highlighting = Highlighting::new(code_sources(&doc), &paints, true);
         assert_eq!(READ_AHEAD, 16 * 1024);
         let first = paints.first().expect("code");
@@ -1400,7 +1403,7 @@ mod tests {
         // Three paints of one block; a reply up to the middle of the second.
         let code = "let x = 1;\n".repeat(600);
         let doc = galley_core::load(format!("```rust\n{code}```\n").as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         assert!(paints.len() >= 3);
         let mut highlighting = Highlighting::new(code_sources(&doc), &paints, true);
         let (requests, _requests_in) = mpsc::channel();
@@ -1436,7 +1439,7 @@ mod tests {
     #[test]
     fn when_the_thread_is_gone_code_stays_plain() {
         let doc = galley_core::load(b"```rust\nfn a() {}\n```\n\n```toml\nx = 1\n```\n");
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut highlighting = Highlighting::new(code_sources(&doc), &paints, true);
         let (requests, requests_in) = mpsc::channel();
         let (replies_out, replies) = mpsc::channel::<Reply>();
@@ -1467,7 +1470,7 @@ mod tests {
     fn a_reload_keeps_the_colours_of_unchanged_code() {
         let before = "```rust\nfn a() {}\n```\n\n```toml\nx = 1\n```\n";
         let doc = galley_core::load(before.as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut old = Highlighting::new(code_sources(&doc), &paints, true);
         old.slow_base = UNHURRIED;
         old.want_all();
@@ -1476,7 +1479,7 @@ mod tests {
         // Text added before, the Rust block unchanged, the TOML changed.
         let after = "Intro.\n\n```rust\nfn a() {}\n```\n\n```toml\nx = 2\n```\n";
         let doc = galley_core::load(after.as_bytes());
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut new = Highlighting::new(code_sources(&doc), &paints, true);
         new.adopt(&old);
         assert_eq!(new.counts().highlighted, 1);
@@ -1501,7 +1504,7 @@ mod tests {
     #[test]
     fn disabled_highlighting_asks_for_nothing() {
         let doc = galley_core::load(b"```rust\nfn a() {}\n```\n");
-        let paints = crate::render::paint::paint_document(&doc);
+        let paints = crate::paint::paint_document(&doc);
         let mut highlighting = Highlighting::new(code_sources(&doc), &paints, false);
         highlighting.want(paints.first().expect("rust"));
         highlighting.want_all();

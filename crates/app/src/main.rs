@@ -1,16 +1,9 @@
 //! galley: a lightweight Markdown viewer.
 
 mod appearance;
-mod args;
-mod copying;
-
 mod document_view;
-mod finding;
-mod highlighting;
 mod images;
-mod links;
-mod loading;
-mod navigation;
+mod keys;
 mod output;
 mod probe;
 mod render;
@@ -28,9 +21,9 @@ use std::time::Instant;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
-use args::{Args, Mode, Startup};
 use document_view::DocumentView;
-use loading::{LoadError, Loaded, load};
+use galley_view::args::{self, Args, Mode, Startup, Theme};
+use galley_view::loading::{LoadError, Loaded, load};
 use output::report_error;
 use probe::Probe;
 use renderer::EnvChange;
@@ -48,6 +41,10 @@ const LICENSES: &str = concat!(
     "\n",
     include_str!("../../../THIRD-PARTY-NOTICES.md")
 );
+/// The name the window manager and the panel know the windows by (`WM_CLASS`), as
+/// `StartupWMClass` in data/galley.desktop.in says. GTK takes it from the program's name, which
+/// `gtk::init` alone never sets.
+const PROGRAM_NAME: &str = "galley";
 const APP_ID: &str = "io.github.odclcslkrpb5k.Galley";
 /// The window's default size, in logical pixels.
 const DEFAULT_WIDTH: i32 = 900;
@@ -63,7 +60,7 @@ struct Showing {
     file: Option<PathBuf>,
     anchor: Option<String>,
     offline: bool,
-    theme: appearance::Theme,
+    theme: Theme,
     zoom: f64,
 }
 
@@ -111,6 +108,7 @@ fn main() -> ExitCode {
     );
     changes.extend(appearance::env_change(args.theme));
     set_environment(changes);
+    glib::set_prgname(Some(PROGRAM_NAME));
     // Read and parse the file on a worker while GTK starts and the window is mapped
     // (docs/plan.md §4.4).
     let loader: Option<Loader> = match (args.mode, args.file.clone()) {
@@ -243,7 +241,7 @@ fn show(
     } = showing;
     // Before the window is styled: a dark GTK theme name with no word from the desktop means
     // dark (appearance.rs; a chosen theme was set through the environment).
-    if *theme == appearance::Theme::System
+    if *theme == Theme::System
         && let Some(settings) = gtk::Settings::default()
     {
         let name = settings.gtk_theme_name();
@@ -321,15 +319,15 @@ fn show(
 }
 
 /// The options a document opened from a link inherits (its zoom is added when it opens).
-fn viewer_args(offline: bool, theme: appearance::Theme) -> Vec<String> {
+fn viewer_args(offline: bool, theme: Theme) -> Vec<String> {
     let mut args = Vec::new();
     if offline {
         args.push("--offline".to_owned());
     }
     match theme {
-        appearance::Theme::System => {}
-        appearance::Theme::Light => args.push("--theme=light".to_owned()),
-        appearance::Theme::Dark => args.push("--theme=dark".to_owned()),
+        Theme::System => {}
+        Theme::Light => args.push("--theme=light".to_owned()),
+        Theme::Dark => args.push("--theme=dark".to_owned()),
     }
     args
 }

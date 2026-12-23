@@ -33,8 +33,8 @@ confined() {
   done < <(cut -d: -f1 <<<"$code_matches" | sort -u)
 }
 confined comrak crates/core/src/parse/
-confined syntect crates/app/src/highlighting.rs
-confined two_face crates/app/src/highlighting.rs
+confined syntect crates/view/src/highlighting.rs
+confined two_face crates/view/src/highlighting.rs
 
 # One `unsafe` exception in the program: main.rs sets GTK's renderer through the environment
 # (docs/plan.md §4.4). `unsafe_code` is deny, so any other unsafe needs its own lint exception;
@@ -52,6 +52,23 @@ outside=$(code_lines '\bunsafe[[:space:]]*(\{|fn|impl|trait|extern)' | grep -v '
 if [[ -n "$outside" ]]; then
   echo "boundaries: unsafe outside crates/app/src/main.rs:" >&2
   echo "$outside" >&2
+  fail=1
+fi
+
+# The toolkit stays in the app: neither library may link GTK or what it stands on, even through a
+# dependency (cargo-deny sees only direct ones). The app must, or this looks for the wrong names.
+toolkit='^(gtk4|gdk4|gsk4|gio|glib|gobject|graphene|pango|pangocairo|cairo|gdk-pixbuf)(-|$)'
+toolkit_crates() { cargo tree --locked -p "$1" -e normal --prefix none --format '{p}' | cut -d' ' -f1 | sort -u; }
+for library in galley-core galley-view; do
+  tree=$(toolkit_crates "$library")
+  if found=$(grep -E "$toolkit" <<<"$tree"); then
+    echo "boundaries: $library must not depend on the toolkit; it links:" $found >&2
+    fail=1
+  fi
+done
+tree=$(toolkit_crates galley)
+if ! grep -qE "$toolkit" <<<"$tree"; then
+  echo "boundaries: galley links no toolkit crate, so the check above looks for the wrong names" >&2
   fail=1
 fi
 

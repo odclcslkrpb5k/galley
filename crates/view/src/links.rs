@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// What opening a relative link means.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Opening {
+pub enum Opening {
     /// A Markdown file: shown in a new viewer window, at the fragment if there is one.
     Viewer {
         path: PathBuf,
@@ -21,7 +21,7 @@ const MARKDOWN: [&str; 6] = ["md", "markdown", "mdown", "mkdn", "mkd", "mdwn"];
 
 /// Resolves `link` (a percent-decoded relative path) from the document at `document`.
 /// `is_repository` says whether a folder is a repository's root (has `.git`).
-pub(crate) fn resolve(
+pub fn resolve(
     document: &Path,
     link: &str,
     fragment: Option<&str>,
@@ -44,11 +44,7 @@ pub(crate) fn resolve(
 
 /// The file a relative path names, from the document at `document`: from its folder, or for
 /// `/path` from its repository's root (images resolve the same way).
-pub(crate) fn resolve_path(
-    document: &Path,
-    link: &str,
-    is_repository: &dyn Fn(&Path) -> bool,
-) -> PathBuf {
+pub fn resolve_path(document: &Path, link: &str, is_repository: &dyn Fn(&Path) -> bool) -> PathBuf {
     let folder = document.parent().unwrap_or_else(|| Path::new(""));
     match link.strip_prefix('/') {
         Some(from_root) => {
@@ -87,7 +83,7 @@ fn normalise(path: &Path) -> PathBuf {
 
 /// How the system is asked to open a file of a content type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Launch {
+pub enum Launch {
     /// With its default application: a type no default handler runs as a program.
     Default,
     /// Through the system's application chooser: a default handler might run it (Wine for
@@ -106,7 +102,8 @@ const OPENED_DIRECTLY_EXACT: [&str; 6] = [
     "text/html",
 ];
 
-pub(crate) fn launch(content_type: &str) -> Launch {
+#[must_use]
+pub fn launch(content_type: &str) -> Launch {
     let direct = OPENED_DIRECTLY
         .iter()
         .any(|prefix| content_type.starts_with(prefix))
@@ -116,7 +113,8 @@ pub(crate) fn launch(content_type: &str) -> Launch {
 
 /// Whether the system may be asked to open `path`: a folder, or a file that is not executable
 /// and not a `.desktop` launcher (whose default handler might run it).
-pub(crate) fn safe_to_open(path: &Path, metadata: &std::fs::Metadata) -> bool {
+#[must_use]
+pub fn safe_to_open(path: &Path, metadata: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
     if metadata.is_dir() {
         return true;
@@ -130,11 +128,8 @@ pub(crate) fn safe_to_open(path: &Path, metadata: &std::fs::Metadata) -> bool {
 /// The application to edit a document in (Ctrl+E), by desktop file id: the default for plain
 /// text, as Markdown's may well be this viewer; unless that is this viewer too (`ours`), then
 /// the first other one that handles plain text.
-pub(crate) fn editor<'a>(
-    default: Option<&'a str>,
-    handlers: &[&'a str],
-    ours: &str,
-) -> Option<&'a str> {
+#[must_use]
+pub fn editor<'a>(default: Option<&'a str>, handlers: &[&'a str], ours: &str) -> Option<&'a str> {
     default
         .into_iter()
         .chain(handlers.iter().copied())

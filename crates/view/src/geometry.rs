@@ -4,10 +4,10 @@
 //! leaf's height and the position of everything drawn in it. The height the worker measures and
 //! the boxes the widget draws both come from it, so they cannot drift apart.
 
-use super::paint::{BarColor, CODE_PADDING, Decoration, Fill, LeafPaint, Target};
+use crate::paint::{BarColor, CODE_PADDING, Decoration, Fill, LeafPaint, Target};
 use galley_core::model::Align;
 
-use super::table::{CELL_PAD_X_EM, CELL_PAD_Y_EM, Grid, LINE_PX, MIN_COLUMN_EM, column_widths};
+use crate::table::{CELL_PAD_X_EM, CELL_PAD_Y_EM, Grid, LINE_PX, MIN_COLUMN_EM, column_widths};
 use crate::units;
 
 /// Bar width in em, and its least width in pixels.
@@ -21,23 +21,23 @@ const HEADING_RULE_GAP_EM: f64 = 0.25;
 pub(crate) const LINE_HEIGHT_EM: f64 = 1.4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Metrics {
+pub struct Metrics {
     /// The body font's em, in logical pixels.
-    pub(crate) em_px: f64,
+    pub em_px: f64,
 }
 
 /// A rectangle, in pixels from the leaf's top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Rect {
-    pub(crate) x: i64,
-    pub(crate) y: i64,
-    pub(crate) width: i64,
-    pub(crate) height: i64,
+pub struct Rect {
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
 }
 
 /// What fills a rectangle; the palette picks the colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Shade {
+pub enum Shade {
     CodeBackground,
     Bar(BarColor),
     Rule,
@@ -49,35 +49,37 @@ pub(crate) enum Shade {
 
 /// A laid-out leaf: its height, where its text goes, and what is drawn around it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LeafGeometry {
-    pub(crate) height: i64,
+pub struct LeafGeometry {
+    pub height: i64,
     /// The top-left corner of the text.
-    pub(crate) text_x: i64,
-    pub(crate) text_y: i64,
-    pub(crate) fills: Vec<(Rect, Shade)>,
-    pub(crate) markers: Vec<MarkerPlace>,
+    pub text_x: i64,
+    pub text_y: i64,
+    pub fills: Vec<(Rect, Shade)>,
+    pub markers: Vec<MarkerPlace>,
     /// A summary's disclosure marker: its right edge and top (the view picks ▾ or ▸).
-    pub(crate) disclosure: Option<(i64, i64)>,
+    pub disclosure: Option<(i64, i64)>,
     /// For a table: the top-left corner of each cell's text, row by row.
-    pub(crate) cells: Vec<Vec<(i64, i64)>>,
+    pub cells: Vec<Vec<(i64, i64)>>,
 }
 
 /// A marker's text, right-aligned to end at `right`, at `top`; and where clicking it goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MarkerPlace {
-    pub(crate) text: String,
-    pub(crate) right: i64,
-    pub(crate) top: i64,
-    pub(crate) link: Option<Target>,
+pub struct MarkerPlace {
+    pub text: String,
+    pub right: i64,
+    pub top: i64,
+    pub link: Option<Target>,
 }
 
 impl Metrics {
-    pub(crate) fn px(self, em: f64) -> i64 {
+    #[must_use]
+    pub fn px(self, em: f64) -> i64 {
         units::round_px(em * self.em_px)
     }
 
     /// A leaf's full height given its text's laid-out height.
-    pub(crate) fn leaf_height(self, paint: &LeafPaint, text_height: i64) -> i64 {
+    #[must_use]
+    pub fn leaf_height(self, paint: &LeafPaint, text_height: i64) -> i64 {
         self.px(paint.gap_above_em)
             + self.px(paint.pad_above_em)
             + text_height
@@ -95,13 +97,14 @@ impl Metrics {
     }
 
     /// The width text is wrapped to, given the view's text width.
-    pub(crate) fn text_width(self, paint: &LeafPaint, view_text_width: i64) -> i64 {
+    #[must_use]
+    pub fn text_width(self, paint: &LeafPaint, view_text_width: i64) -> i64 {
         (view_text_width - self.px(paint.indent_em) - 2 * self.horizontal_padding(paint)).max(1)
     }
 
     /// Where everything in a leaf goes, `width` being the view's text width. `text_height` is
     /// the laid-out text's height, or a table's grid's (`grid`).
-    pub(crate) fn geometry(
+    pub fn geometry(
         self,
         paint: &LeafPaint,
         text_height: i64,
@@ -206,7 +209,8 @@ impl Metrics {
 
     /// A leaf's height estimated without layout: characters over an average width per line; a
     /// table's rows as their tallest cell's lines, at an even share of the width per column.
-    pub(crate) fn estimate(self, paint: &LeafPaint, view_text_width: i64) -> i64 {
+    #[must_use]
+    pub fn estimate(self, paint: &LeafPaint, view_text_width: i64) -> i64 {
         let scale = paint.font.scale();
         let line = units::round_px(self.em_px * scale * LINE_HEIGHT_EM);
         let char_px = self.em_px * scale * 0.5;
@@ -286,7 +290,7 @@ fn lines_of(text: &str, per_line: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::paint::{FontRole, paint_document};
+    use crate::paint::{FontRole, paint_document};
 
     fn paints(markdown: &str) -> Vec<LeafPaint> {
         paint_document(&galley_core::load(markdown.as_bytes()))
@@ -427,7 +431,7 @@ mod tests {
     /// A grid of one row, as `table::grid` would make it for 2 columns of 40 and 60 px.
     fn small_grid(paint: &LeafPaint) -> Grid {
         let table = paint.table.as_ref().expect("a table");
-        crate::render::table::grid(table, &[40, 60], &[vec![20, 20]], 13, 6)
+        crate::table::grid(table, &[40, 60], &[vec![20, 20]], 13, 6)
     }
 
     #[test]

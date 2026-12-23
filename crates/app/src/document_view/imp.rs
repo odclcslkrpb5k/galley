@@ -9,23 +9,24 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib, graphene, gsk, pango};
 
-use crate::copying;
-use crate::finding;
-use crate::highlighting::{HighlightCounts, Highlighting};
 use crate::images::{Gallery, ImageCounts, ImageState, TEXTURE_BUDGET};
-use crate::links::{self, Opening};
-use crate::navigation::{self, Action};
+use crate::keys;
 use crate::output::report_error;
 use crate::probe::Probe;
-use crate::render::geometry::{LeafGeometry, MarkerPlace, Rect, Shade};
 use crate::render::heights::{Job, Worker, WorkerGone};
-use crate::render::indicator::{self, Scroll};
-use crate::render::paint::TextAttr;
-use crate::render::paint::{self, BarColor, LeafPaint, Target};
-use crate::render::positions::{Positions, Spot};
 use crate::render::text::{self, ColumnWidths, Content, Measured, Palette, TextSetup, Typesetter};
 use crate::units;
 use galley_core::units::{CodeBlockId, DetailsId, ImageId, LeafId, TableId};
+use galley_view::copying;
+use galley_view::finding;
+use galley_view::geometry::{LeafGeometry, MarkerPlace, Rect, Shade};
+use galley_view::highlighting::{HighlightCounts, Highlighting};
+use galley_view::indicator::{self, Scroll};
+use galley_view::links::{self, Opening};
+use galley_view::navigation::{self, Action};
+use galley_view::paint::TextAttr;
+use galley_view::paint::{self, BarColor, LeafPaint, Target};
+use galley_view::positions::{Positions, Spot};
 use std::ops::Range;
 
 mod copy;
@@ -1338,7 +1339,7 @@ impl DocumentView {
         if let Some(propagation) = self.menu_key(key).or_else(|| self.find_key(key, modifiers)) {
             return propagation;
         }
-        let Some(action) = navigation::action(key, modifiers) else {
+        let Some(action) = keys::action(key, modifiers) else {
             return glib::Propagation::Proceed;
         };
         match action {
@@ -1385,7 +1386,7 @@ impl DocumentView {
 
     /// For --press: `ctrl+plus` and the like, pressed as the keyboard would.
     pub(super) fn probe_press(&self, name: &str) -> String {
-        let Some((key, modifiers)) = navigation::parse_key(name) else {
+        let Some((key, modifiers)) = keys::parse_key(name) else {
             return format!("{name}:unknown");
         };
         let handled = self.key_pressed(key, modifiers) == glib::Propagation::Stop;

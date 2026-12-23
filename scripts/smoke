@@ -243,8 +243,13 @@ fi
 pointer_log=$(mktemp)
 timeout 60 "$bin" --offline --exit-after-first-frame --report-after=6 "$readme" >"$pointer_log" 2>&1 &
 pointer_pid=$!
+# The panel finds the launcher and icon by the window's class: it must be the desktop file's
+# StartupWMClass (it was empty before 2026-12-23).
+wm_class=$(sed -n 's/^StartupWMClass=//p' data/galley.desktop.in)
+classed=
 if window=$(timeout 20 xdotool search --sync --onlyvisible --name 'readme-200kb\.md' | head -1) && [[ -n "$window" ]]; then
   eval "$(xdotool getwindowgeometry --shell "$window")"
+  classed=$(xdotool search --onlyvisible --class "^$wm_class\$" | grep -x "$window" || true)
   edge=$((X + WIDTH - 4))
   xdotool mousemove $((X + 400)) $((Y + 500)) click 4 click 4
   xdotool mousemove "$edge" $((Y + 30)) mousedown 1 sleep 0.2 mousemove "$edge" $((Y + 180)) \
@@ -259,6 +264,11 @@ n=$((n + 1))
 pointed_top=$(field top_leaf "$pointed")
 if ! [[ "$pointed_top" =~ ^[0-9]+$ ]] || ((pointed_top < 500)); then
   echo "smoke: after dragging the scroll indicator down and a wheel step, the view is at leaf ${pointed_top:-?}, not far down: $pointed" >&2
+  fail=1
+fi
+
+if [[ -z "$wm_class" || -z "$classed" ]]; then
+  echo "smoke: the window's class is not '$wm_class', as data/galley.desktop.in says" >&2
   fail=1
 fi
 

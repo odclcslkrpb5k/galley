@@ -6,12 +6,7 @@
 //! for Cairo, adding `gl` and `vulkan` to `GDK_DISABLE`, without which GDK still prepares GL).
 //! This module decides what to set; `main` sets it, in the one `unsafe` block of the program.
 
-/// The value of `--renderer`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Renderer {
-    Cairo,
-    Gl,
-}
+use galley_view::args::Renderer;
 
 /// A change to make to the environment before GTK starts.
 #[derive(Debug, Clone, PartialEq, Eq)]

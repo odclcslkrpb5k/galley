@@ -5064,7 +5064,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## Syntax grammars
 
-From bat 0.26.1 through two-face 0.5.2; the grammars left out are listed, with why, in crates/app/grammars-excluded.txt.
+From bat 0.26.1 through two-face 0.5.2; the grammars left out are listed, with why, in crates/view/grammars-excluded.txt.
 
 Most of the code for generating both theme and syntax dumps along with the
 curation of said themes and syntaxes is taken from the

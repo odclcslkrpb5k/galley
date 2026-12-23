@@ -9,9 +9,9 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk, pango};
 
 use super::{DocumentView, KEY_SCROLL_BUDGET};
-use crate::finding::{self, Found, Index};
 use crate::render::text::{Content, Palette};
 use crate::units;
+use galley_view::finding::{self, Found, Index};
 
 /// Space inside the bar and between its query and count, in em.
 const PAD_X_EM: f64 = 0.7;

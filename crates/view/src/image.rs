@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use galley_core::units::ImageId;
 
-use super::geometry::Metrics;
+use crate::geometry::Metrics;
 use crate::units;
 
 /// A placeholder's height, in em: about a line.
@@ -26,17 +26,17 @@ const PLACEHOLDER_MIN_EM: f64 = 1.5;
 
 /// One image of the document, as the viewer needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ImageInfo {
-    pub(crate) alt: String,
+pub struct ImageInfo {
+    pub alt: String,
     /// The `width` and `height` of an HTML `<img>`, in CSS pixels (logical pixels here).
-    pub(crate) width: Option<u32>,
-    pub(crate) height: Option<u32>,
-    pub(crate) source: Option<ImageSource>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub source: Option<ImageSource>,
 }
 
 /// Where an image comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ImageSource {
+pub enum ImageSource {
     /// An `http:` or `https:` URL.
     Url(String),
     /// A path relative to the document (or, starting with `/`, to its repository).
@@ -49,7 +49,7 @@ type Arrived = ((i64, i64), u64);
 /// The document's images and the sizes of those decoded so far, shared by the widget and the
 /// height worker.
 #[derive(Debug, Default)]
-pub(crate) struct ImageTable {
+pub struct ImageTable {
     infos: Vec<ImageInfo>,
     /// Natural size, in pixels, of each image decoded, and the version its size arrived at.
     natural: RwLock<Vec<Option<Arrived>>>,
@@ -58,7 +58,8 @@ pub(crate) struct ImageTable {
 }
 
 impl ImageTable {
-    pub(crate) fn new(infos: Vec<ImageInfo>) -> Self {
+    #[must_use]
+    pub fn new(infos: Vec<ImageInfo>) -> Self {
         let count = infos.len();
         Self {
             infos,
@@ -67,11 +68,11 @@ impl ImageTable {
         }
     }
 
-    pub(crate) fn info(&self, id: ImageId) -> Option<&ImageInfo> {
+    pub fn info(&self, id: ImageId) -> Option<&ImageInfo> {
         self.infos.get(id.index())
     }
 
-    pub(crate) fn natural(&self, id: ImageId) -> Option<(i64, i64)> {
+    pub fn natural(&self, id: ImageId) -> Option<(i64, i64)> {
         // A poisoned lock means a writer panicked mid-write of a plain Option; the data is
         // still a valid list of sizes.
         let natural = self
@@ -87,7 +88,7 @@ impl ImageTable {
 
     /// The latest version at which any of `images` got its size (0 if none has): measurements
     /// of something showing them made at an earlier version are out of date.
-    pub(crate) fn arrived(&self, images: &[ImageId]) -> u64 {
+    pub fn arrived(&self, images: &[ImageId]) -> u64 {
         let natural = self
             .natural
             .read()
@@ -101,7 +102,7 @@ impl ImageTable {
     }
 
     /// Records an image's decoded size.
-    pub(crate) fn set_natural(&self, id: ImageId, size: (i64, i64)) {
+    pub fn set_natural(&self, id: ImageId, size: (i64, i64)) {
         let mut natural = self
             .natural
             .write()
@@ -114,12 +115,12 @@ impl ImageTable {
     }
 
     /// Changes whenever a size arrives.
-    pub(crate) fn version(&self) -> u64 {
+    pub fn version(&self) -> u64 {
         self.version.load(Ordering::Acquire)
     }
 
     /// The size an image is drawn at, in logical pixels, inside `max_width` (if any).
-    pub(crate) fn display_size(
+    pub fn display_size(
         &self,
         id: ImageId,
         max_width: Option<i64>,
@@ -135,7 +136,8 @@ impl ImageTable {
 /// The size an image is drawn at: its `width`/`height` attributes (the other side following
 /// the image's proportions), else its natural size, else a placeholder; scaled down to fit
 /// `max_width`, keeping its proportions.
-pub(crate) fn display_size(
+#[must_use]
+pub fn display_size(
     info: &ImageInfo,
     natural: Option<(i64, i64)>,
     max_width: Option<i64>,
@@ -157,18 +159,20 @@ pub(crate) fn display_size(
 }
 
 /// Images are decoded no larger than this on their longer side (wider than any view).
-pub(crate) const MAX_SIDE: i64 = 2048;
+pub const MAX_SIDE: i64 = 2048;
 /// Most pixels a raster image may declare: more is not decoded (a decompression bomb).
 pub(crate) const MAX_PIXELS: i64 = 40_000_000;
 
 /// Whether a raster image declaring `width` × `height` is too big to decode.
-pub(crate) fn too_many_pixels(width: i64, height: i64) -> bool {
+#[must_use]
+pub fn too_many_pixels(width: i64, height: i64) -> bool {
     width.saturating_mul(height) > MAX_PIXELS
 }
 
 /// The size to decode an image of `width` × `height` at, if not its own: the longer side
 /// scaled down to `MAX_SIDE`.
-pub(crate) fn decode_size(width: i64, height: i64) -> Option<(i64, i64)> {
+#[must_use]
+pub fn decode_size(width: i64, height: i64) -> Option<(i64, i64)> {
     let longer = width.max(height);
     (longer > MAX_SIDE).then(|| scale(width, height, MAX_SIDE, longer))
 }
@@ -185,7 +189,8 @@ fn scale(width: i64, height: i64, to: i64, from: i64) -> (i64, i64) {
 
 /// RGB or RGBA pixel rows as premultiplied BGRA (Cairo's own format, so a texture is drawn
 /// without converting it each frame).
-pub(crate) fn premultiplied_bgra(
+#[must_use]
+pub fn premultiplied_bgra(
     pixels: &[u8],
     (width, height): (usize, usize),
     stride: usize,

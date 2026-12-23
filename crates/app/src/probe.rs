@@ -19,11 +19,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use crate::args::ProbeArgs;
-use crate::highlighting::HighlightCounts;
 use crate::images::ImageCounts;
 use crate::output::{print_line, report_error};
 use crate::units;
+use galley_view::args::ProbeArgs;
+use galley_view::highlighting::HighlightCounts;
 
 /// How long after the first frame --rewrite-with writes the file.
 const REWRITE_AFTER: Duration = Duration::from_millis(500);

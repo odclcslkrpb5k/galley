@@ -9,29 +9,32 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::render::paint::{AttrKind, LeafPaint, TextAttr};
+use crate::paint::{AttrKind, LeafPaint, TextAttr};
 
 /// A match: bytes `range` of a paint's text, or of a cell's in a table piece.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Found {
-    pub(crate) paint: usize,
-    pub(crate) row: Option<usize>,
-    pub(crate) cell: Option<usize>,
-    pub(crate) range: Range<usize>,
+pub struct Found {
+    pub paint: usize,
+    pub row: Option<usize>,
+    pub cell: Option<usize>,
+    pub range: Range<usize>,
 }
+
+/// Each marked paint, by its number, and its marks.
+pub type Marks = HashMap<usize, Vec<Mark>>;
 
 /// A match as a paint shows it: marked, and set apart when it is the current one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Mark {
-    pub(crate) row: Option<usize>,
-    pub(crate) cell: Option<usize>,
-    pub(crate) range: Range<usize>,
-    pub(crate) current: bool,
+pub struct Mark {
+    pub row: Option<usize>,
+    pub cell: Option<usize>,
+    pub range: Range<usize>,
+    pub current: bool,
 }
 
 /// The document's text folded for matching, built when it is first searched.
 #[derive(Debug)]
-pub(crate) struct Index {
+pub struct Index {
     units: Vec<Unit>,
 }
 
@@ -53,7 +56,8 @@ struct Folded {
 }
 
 impl Index {
-    pub(crate) fn new(paints: &[LeafPaint]) -> Self {
+    #[must_use]
+    pub fn new(paints: &[LeafPaint]) -> Self {
         let mut units = Vec::new();
         for (paint, leaf) in paints.iter().enumerate() {
             match &leaf.table {
@@ -81,7 +85,8 @@ impl Index {
     }
 
     /// Every match of `query`, in document order; none for an empty query.
-    pub(crate) fn search(&self, query: &str) -> Vec<Found> {
+    #[must_use]
+    pub fn search(&self, query: &str) -> Vec<Found> {
         let query = fold(query).text;
         if query.is_empty() {
             return Vec::new();
@@ -138,7 +143,8 @@ fn fold(text: &str) -> Folded {
 }
 
 /// The match to show first: the first at or after paint `from`, else (past the last) the first.
-pub(crate) fn first_from(found: &[Found], from: usize) -> Option<usize> {
+#[must_use]
+pub fn first_from(found: &[Found], from: usize) -> Option<usize> {
     if found.is_empty() {
         return None;
     }
@@ -146,7 +152,8 @@ pub(crate) fn first_from(found: &[Found], from: usize) -> Option<usize> {
 }
 
 /// The match `step` (1 or -1) from `current`, wrapping at either end.
-pub(crate) fn stepped(count: usize, current: Option<usize>, step: isize) -> Option<usize> {
+#[must_use]
+pub fn stepped(count: usize, current: Option<usize>, step: isize) -> Option<usize> {
     if count == 0 {
         return None;
     }
@@ -158,8 +165,9 @@ pub(crate) fn stepped(count: usize, current: Option<usize>, step: isize) -> Opti
 }
 
 /// Each paint's marks.
-pub(crate) fn marks(found: &[Found], current: Option<usize>) -> HashMap<usize, Vec<Mark>> {
-    let mut marks: HashMap<usize, Vec<Mark>> = HashMap::new();
+#[must_use]
+pub fn marks(found: &[Found], current: Option<usize>) -> Marks {
+    let mut marks: Marks = HashMap::new();
     for (index, at) in found.iter().enumerate() {
         marks.entry(at.paint).or_default().push(Mark {
             row: at.row,
@@ -172,10 +180,8 @@ pub(crate) fn marks(found: &[Found], current: Option<usize>) -> HashMap<usize, V
 }
 
 /// The paints whose marks differ between `old` and `new`: they are drawn again.
-pub(crate) fn changed(
-    old: &HashMap<usize, Vec<Mark>>,
-    new: &HashMap<usize, Vec<Mark>>,
-) -> Vec<usize> {
+#[must_use]
+pub fn changed(old: &Marks, new: &Marks) -> Vec<usize> {
     old.keys()
         .chain(new.keys().filter(|paint| !old.contains_key(paint)))
         .copied()
@@ -185,7 +191,8 @@ pub(crate) fn changed(
 
 /// A paint with its marks added to its text's (or cells') attributes, last, so they are drawn
 /// over the text's own backgrounds.
-pub(crate) fn marked(paint: &LeafPaint, marks: &[Mark]) -> LeafPaint {
+#[must_use]
+pub fn marked(paint: &LeafPaint, marks: &[Mark]) -> LeafPaint {
     let mut paint = paint.clone();
     for mark in marks {
         let attr = TextAttr {
@@ -210,14 +217,16 @@ pub(crate) fn marked(paint: &LeafPaint, marks: &[Mark]) -> LeafPaint {
 }
 
 /// The query with its last character taken off.
-pub(crate) fn without_last_char(query: &str) -> String {
+#[must_use]
+pub fn without_last_char(query: &str) -> String {
     let mut query = query.to_owned();
     query.pop();
     query
 }
 
 /// The query with its last word taken off, and the spaces after it (Ctrl+Backspace).
-pub(crate) fn without_last_word(query: &str) -> String {
+#[must_use]
+pub fn without_last_word(query: &str) -> String {
     let trimmed = query.trim_end();
     let kept = trimmed
         .char_indices()
@@ -228,14 +237,15 @@ pub(crate) fn without_last_word(query: &str) -> String {
 }
 
 /// What a paste adds to the query: its first line.
-pub(crate) fn pasted(text: &str) -> &str {
+#[must_use]
+pub fn pasted(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::paint::paint_document;
+    use crate::paint::paint_document;
 
     fn index(markdown: &str) -> (Vec<LeafPaint>, Index) {
         let paints = paint_document(&galley_core::load(markdown.as_bytes()));

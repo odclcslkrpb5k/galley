@@ -13,10 +13,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::fenwick::Fenwick;
+use crate::fenwick::Fenwick;
 
 #[derive(Debug, Clone)]
-pub(crate) struct Positions {
+pub struct Positions {
     heights: Fenwick,
     /// Whether a leaf's height is measured, not estimated.
     exact: Vec<bool>,
@@ -28,13 +28,14 @@ pub(crate) struct Positions {
 /// Where the top of the viewport is, as a leaf and the fraction of it above the top: kept across
 /// a change of width, when every height changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Spot {
+pub struct Spot {
     leaf: usize,
     fraction: f64,
 }
 
 impl Positions {
-    pub(crate) fn new(estimates: Vec<i64>) -> Self {
+    #[must_use]
+    pub fn new(estimates: Vec<i64>) -> Self {
         let count = estimates.len();
         Self {
             heights: Fenwick::new(estimates),
@@ -43,11 +44,13 @@ impl Positions {
         }
     }
 
-    pub(crate) fn total(&self) -> i64 {
+    #[must_use]
+    pub fn total(&self) -> i64 {
         self.heights.total()
     }
 
-    pub(crate) fn start(&self, leaf: usize) -> i64 {
+    #[must_use]
+    pub fn start(&self, leaf: usize) -> i64 {
         self.heights.start(leaf)
     }
 
@@ -61,12 +64,14 @@ impl Positions {
     }
 
     /// The leaf at the top of a viewport whose top is at `y`.
-    pub(crate) fn anchor(&self, y: i64) -> Option<usize> {
+    #[must_use]
+    pub fn anchor(&self, y: i64) -> Option<usize> {
         self.heights.leaf_at(y.max(0))
     }
 
     /// The leaves overlapping `[top, top + height)`.
-    pub(crate) fn visible(&self, top: i64, height: i64) -> Range<usize> {
+    #[must_use]
+    pub fn visible(&self, top: i64, height: i64) -> Range<usize> {
         let Some(first) = self.anchor(top) else {
             return 0..0;
         };
@@ -79,7 +84,7 @@ impl Positions {
     }
 
     /// The leaves of `range` nearest the anchor first: from it downwards, then upwards.
-    pub(crate) fn nearest_first(
+    pub fn nearest_first(
         range: Range<usize>,
         anchor: Option<usize>,
     ) -> impl Iterator<Item = usize> {
@@ -90,13 +95,7 @@ impl Positions {
     /// Sets a leaf's exact height. Returns how far the scroll position must move to keep the
     /// anchor still: the change, for a leaf above the anchor. While `scrolling`, such a change
     /// is held (and 0 returned) until `release`.
-    pub(crate) fn set(
-        &mut self,
-        leaf: usize,
-        height: i64,
-        anchor: Option<usize>,
-        scrolling: bool,
-    ) -> i64 {
+    pub fn set(&mut self, leaf: usize, height: i64, anchor: Option<usize>, scrolling: bool) -> i64 {
         if let Some(slot) = self.exact.get_mut(leaf) {
             *slot = true;
         }
@@ -111,7 +110,7 @@ impl Positions {
     /// Gives a leaf an estimated height again: its height changed for a reason other than
     /// layout (a `<details>` opened or closed), and it is measured again when next laid out.
     /// Never held: it answers a click, not scrolling. Returns the shift, as `set`.
-    pub(crate) fn estimate(&mut self, leaf: usize, height: i64, anchor: Option<usize>) -> i64 {
+    pub fn estimate(&mut self, leaf: usize, height: i64, anchor: Option<usize>) -> i64 {
         if let Some(slot) = self.exact.get_mut(leaf) {
             *slot = false;
         }
@@ -127,7 +126,7 @@ impl Positions {
 
     /// Like `set`, for a height from the worker: ignored if the leaf is already exact (laid out
     /// here, or already measured).
-    pub(crate) fn set_measured(
+    pub fn set_measured(
         &mut self,
         leaf: usize,
         height: i64,
@@ -141,7 +140,7 @@ impl Positions {
     }
 
     /// Applies held heights once scrolling has stopped; returns the scroll shift.
-    pub(crate) fn release(&mut self, anchor: Option<usize>) -> i64 {
+    pub fn release(&mut self, anchor: Option<usize>) -> i64 {
         std::mem::take(&mut self.held)
             .into_iter()
             .map(|(leaf, height)| self.set(leaf, height, anchor, false))
@@ -150,7 +149,7 @@ impl Positions {
 
     /// Applies held heights of leaves at or below the anchor: scrolling up brought them into
     /// view, so they must be drawn at their real size. No shift: they are not above the anchor.
-    pub(crate) fn release_from(&mut self, anchor: Option<usize>) {
+    pub fn release_from(&mut self, anchor: Option<usize>) {
         let Some(anchor) = anchor else {
             return;
         };
@@ -164,7 +163,8 @@ impl Positions {
     }
 
     /// Where `y` is, relative to the leaf there; `None` at or above the document's top.
-    pub(crate) fn spot(&self, y: i64) -> Option<Spot> {
+    #[must_use]
+    pub fn spot(&self, y: i64) -> Option<Spot> {
         if y <= 0 {
             return None;
         }
@@ -178,7 +178,8 @@ impl Positions {
     }
 
     /// The `y` of a spot taken before heights changed.
-    pub(crate) fn y_of(&self, spot: Spot) -> i64 {
+    #[must_use]
+    pub fn y_of(&self, spot: Spot) -> i64 {
         let height = self.heights.height(spot.leaf).unwrap_or(0);
         self.heights.start(spot.leaf)
             + crate::units::round_px(spot.fraction * crate::units::px_to_f64(height))

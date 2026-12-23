@@ -10,7 +10,7 @@
 
 /// An image's format, as gdk-pixbuf names its loader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Format {
+pub enum Format {
     Png,
     Jpeg,
     Gif,
@@ -21,7 +21,8 @@ pub(crate) enum Format {
 
 impl Format {
     /// The gdk-pixbuf loader's name.
-    pub(crate) fn loader(self) -> &'static str {
+    #[must_use]
+    pub fn loader(self) -> &'static str {
         match self {
             Self::Png => "png",
             Self::Jpeg => "jpeg",
@@ -35,7 +36,7 @@ impl Format {
 
 /// What the first bytes say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sniffed {
+pub enum Sniffed {
     /// A raster image declaring this many pixels across and down.
     Raster(Format, i64, i64),
     /// An SVG: drawn at whatever size is asked, so never too big to decode.
@@ -44,7 +45,8 @@ pub(crate) enum Sniffed {
 }
 
 /// The format and declared size of an image's bytes.
-pub(crate) fn sniff(bytes: &[u8]) -> Sniffed {
+#[must_use]
+pub fn sniff(bytes: &[u8]) -> Sniffed {
     png(bytes)
         .or_else(|| gif(bytes))
         .or_else(|| jpeg(bytes))

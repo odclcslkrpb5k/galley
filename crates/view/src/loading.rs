@@ -6,11 +6,9 @@ use std::path::Path;
 
 use galley_core::units::{CodeBlockId, LeafId};
 
-use crate::render;
-
 /// Why the file could not be shown.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum LoadError {
+pub enum LoadError {
     #[error("cannot read the file ({0})")]
     Read(std::io::ErrorKind),
     #[error("the file loader stopped unexpectedly")]
@@ -18,27 +16,31 @@ pub(crate) enum LoadError {
 }
 
 /// What the loader thread makes of the file.
-pub(crate) struct Loaded {
-    pub(crate) paints: Vec<render::paint::LeafPaint>,
+#[derive(Debug)]
+pub struct Loaded {
+    pub paints: Vec<crate::paint::LeafPaint>,
     /// Anchor names and the leaves they name.
-    pub(crate) anchors: HashMap<String, LeafId>,
+    pub anchors: HashMap<String, LeafId>,
     /// Whether each `<details>` starts open.
-    pub(crate) details: Vec<bool>,
-    pub(crate) images: Vec<render::image::ImageInfo>,
-    pub(crate) code: HashMap<CodeBlockId, render::highlight::CodeSource>,
+    pub details: Vec<bool>,
+    pub images: Vec<crate::image::ImageInfo>,
+    pub code: HashMap<CodeBlockId, crate::highlight::CodeSource>,
     /// Every code block's text, for copying.
-    pub(crate) code_texts: Vec<String>,
+    pub code_texts: Vec<String>,
 }
 
-/// Reads, parses and paints the document: everything up to Pango, off the main thread.
-pub(crate) fn load(path: &Path) -> Result<Loaded, LoadError> {
+/// Reads, parses and paints the document: everything up to its text layout, off the main thread.
+///
+/// # Errors
+/// When the file cannot be read.
+pub fn load(path: &Path) -> Result<Loaded, LoadError> {
     let bytes = std::fs::read(path).map_err(|error| LoadError::Read(error.kind()))?;
     let doc = galley_core::load(&bytes);
-    let paints = render::paint::paint_document(&doc);
-    let anchors = render::paint::anchor_leaves(&doc);
-    let details = render::paint::details_open(&doc);
-    let images = render::paint::image_infos(&doc);
-    let code = render::highlight::code_sources(&doc);
+    let paints = crate::paint::paint_document(&doc);
+    let anchors = crate::paint::anchor_leaves(&doc);
+    let details = crate::paint::details_open(&doc);
+    let images = crate::paint::image_infos(&doc);
+    let code = crate::highlight::code_sources(&doc);
     let code_texts = crate::copying::code_texts(&doc);
     Ok(Loaded {
         paints,

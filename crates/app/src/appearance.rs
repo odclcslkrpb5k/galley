@@ -7,21 +7,12 @@
 //! it has started makes GTK load and parse its theme again, 15-33 ms before the first frame
 //! (M6 review); through the environment it costs nothing.
 
+use galley_view::args::Theme;
 use gtk::InterfaceColorScheme;
 
 use crate::renderer::EnvChange;
 
 const GTK_THEME: &str = "GTK_THEME";
-
-/// The value of `--theme`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Theme {
-    /// As the desktop says.
-    #[default]
-    System,
-    Light,
-    Dark,
-}
 
 /// The environment change for `theme`: GTK's own theme in the chosen variant, overriding any
 /// `GTK_THEME` (the flag is the more specific choice, as `--renderer` over `GSK_RENDERER`).

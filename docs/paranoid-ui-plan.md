@@ -3,7 +3,9 @@
 Status: **stage 0 passed on its second run, 2026-12-23: 66 and 78 ms sooner in two runs, where 50 was
 asked for** (docs/perf-baseline.md, "Stage 0 again"). The first run gave 42; the toolkit has since stopped
 waiting for fontconfig when it starts. A page with a character the usual font lacks gains less (51), and the
-first start ever 23. Nothing further has begun: stages 1 and 2 wait for the user's word.
+first start ever 23. **Stage 1 is done** (2026-12-23, at the user's word): `crates/view`.
+Stage 2 waits for the user's word; what it needs of the toolkit is built (809304c: `Ui::on_frame`, and fonts
+remembered for characters the usual one lacks).
 
 [paranoid-ui](https://github.com/odclcslkrpb5k/paranoid-ui) is the user's own X11 toolkit in safe Rust.
 Read for this plan at b42a347. What it says of its own speed is quoted as such: only its
@@ -91,6 +93,8 @@ crate, `galley-view`, which both programs use: paints, geometry, tables, positio
 finding, links, size sniffing. `args.rs` and `navigation.rs` first lose their few GDK types. The
 boundary check then refuses GTK there. *Runs:* the same Galley, with no visible change; its whole
 gate and identical screenshots prove it.
+*Done 2026-12-23.* Images stay in the app for now: fetching them needs no GTK, but is woven with GDK's
+textures; stage 3 parts the two.
 
 **Stage 2. The trial.** The smallest window that shows a real document: text, headings, lists,
 quotes, code and tables, with wheel, scrollbar and Page keys. Placeholders for images, no code

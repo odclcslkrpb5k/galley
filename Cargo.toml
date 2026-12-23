@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/app", "crates/lint-canary"]
+members = ["crates/core", "crates/view", "crates/app", "crates/lint-canary"]
 # The lint canary fails to compile by design; only scripts/lint-canary builds it.
-default-members = ["crates/core", "crates/app"]
+default-members = ["crates/core", "crates/view", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ license = "MIT"
 
 [workspace.dependencies]
 galley-core = { path = "crates/core" }
+galley-view = { path = "crates/view" }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
 pangocairo = "0.22.9"
 thiserror = "2.0.21"
@@ -26,7 +27,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # two-face, not syntect's own 75. The binary grew 4.3 -> 7.2 MB.
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.2", default-features = false, features = ["syntect-fancy"] }
-# For build.rs only: renumbering grammar references (crates/app/build.rs).
+# For build.rs only: renumbering grammar references (crates/view/build.rs).
 serde_json = "1.0"
 # Exact: core calls comrak::Anchorizer, which is #[doc(hidden)] and so outside semver (plan §2).
 comrak = { version = "=0.56.0", default-features = false, features = ["shortcodes"] }

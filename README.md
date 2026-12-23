@@ -159,7 +159,7 @@ Material from others keeps its own licence:
   [acknowledgements](https://codeberg.org/CosmicHarper/two-face/src/tag/v0.5.2+bat-0.26.1/generated/acknowledgements_full.md).
   The program leaves out 20 grammars whose licences do not allow shipping them here: one
   package is GPL-3.0, seven have no licence (at the version bat ships). They are listed in
-  [`crates/app/grammars-excluded.txt`](crates/app/grammars-excluded.txt), and the gate checks
+  [`crates/view/grammars-excluded.txt`](crates/view/grammars-excluded.txt), and the gate checks
   the binary contains none of them.
 
 The notices of everything built into the binary, crates and grammars, are in

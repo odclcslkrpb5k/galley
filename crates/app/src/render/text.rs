@@ -12,15 +12,16 @@ use std::sync::Arc;
 use gtk::pango;
 use gtk::prelude::*;
 
-use super::geometry::{LeafGeometry, Metrics, Rect};
-use super::highlight::{Highlights, TokenClass};
-use super::image::ImageTable;
-use super::paint::{AttrKind, FontRole, LeafPaint, LinkSpan, Target, TextAttr};
-use super::table::{self, CELL_PAD_X_EM, CELL_PAD_Y_EM, ColumnSample, Grid, MIN_COLUMN_EM};
 use crate::units;
 use galley_core::model::{AlertKind, Align, HeadingLevel};
 use galley_core::units::ImageId;
 use galley_core::units::TableId;
+use galley_view::copying::TextPoint;
+use galley_view::geometry::{LeafGeometry, Metrics, Rect};
+use galley_view::highlight::{Highlights, TokenClass};
+use galley_view::image::ImageTable;
+use galley_view::paint::{AttrKind, FontRole, LeafPaint, LinkSpan, Target, TextAttr};
+use galley_view::table::{self, CELL_PAD_X_EM, CELL_PAD_Y_EM, ColumnSample, Grid, MIN_COLUMN_EM};
 
 /// Body text is sans-serif and code monospace, at the desktop font's size: the desktop font may
 /// itself be monospace (this host's is Source Code Pro), which suits a terminal, not a document.
@@ -600,16 +601,6 @@ fn index_in_layout(layout: &pango::Layout, (x, y): (i64, i64)) -> Option<usize> 
     usize::try_from(index).ok().filter(|_| inside)
 }
 
-/// Where a point falls in a laid-out leaf's text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct TextPoint {
-    /// For a table piece: the row (of the piece's rows) and cell the point is in.
-    pub(crate) row: Option<usize>,
-    pub(crate) cell: Option<usize>,
-    /// The byte of the text (a table's: the cell's) under the point, if a character is there.
-    pub(crate) byte: Option<usize>,
-}
-
 /// Where `(x, y)` (leaf coordinates) falls in a laid-out leaf: the character under it, and in a
 /// table the row and cell (the last whose top-left corner is above and left of it).
 pub(crate) fn text_at(
@@ -870,11 +861,11 @@ mod tests {
     fn laid_out(markdown: &str) -> Vec<(LeafPaint, Measured, LeafGeometry)> {
         let doc = galley_core::load(markdown.as_bytes());
         let typesetter = Typesetter {
-            images: Arc::new(ImageTable::new(crate::render::paint::image_infos(&doc))),
+            images: Arc::new(ImageTable::new(galley_view::paint::image_infos(&doc))),
             ..typesetter()
         };
         let mut columns = ColumnWidths::default();
-        crate::render::paint::paint_document(&doc)
+        galley_view::paint::paint_document(&doc)
             .into_iter()
             .map(|paint| {
                 let measured = typesetter.measure(&paint, 600, &mut columns, &mut |_| {});
@@ -1032,12 +1023,12 @@ mod tests {
 
     #[test]
     fn colours_do_not_change_a_code_paints_height() {
-        use crate::render::highlight::{Highlights, Token};
+        use galley_view::highlight::{Highlights, Token};
         // Long enough to wrap at 200 px, so colour runs fall across line breaks.
         let code =
             "let total: u32 = values.iter().map(|value| value * 2).sum(); // doubled\n".repeat(6);
         let doc = galley_core::load(format!("```rust\n{code}```\n").as_bytes());
-        let paint = crate::render::paint::paint_document(&doc)
+        let paint = galley_view::paint::paint_document(&doc)
             .into_iter()
             .next()
             .expect("code");

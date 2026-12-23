@@ -13,53 +13,53 @@ use std::sync::Arc;
 use galley_core::model::Align;
 use galley_core::units::{ImageId, TableId};
 
-use super::geometry::{Rect, Shade};
-use super::paint::{LinkSpan, TextAttr};
+use crate::geometry::{Rect, Shade};
+use crate::paint::{LinkSpan, TextAttr};
 
 /// Space between a cell's lines and its text, in em: GitHub's 6 px by 13 px at 16 px.
-pub(crate) const CELL_PAD_Y_EM: f64 = 0.375;
-pub(crate) const CELL_PAD_X_EM: f64 = 0.8125;
+pub const CELL_PAD_Y_EM: f64 = 0.375;
+pub const CELL_PAD_X_EM: f64 = 0.8125;
 /// The narrowest a column is squeezed to, in em, however many columns share the width.
-pub(crate) const MIN_COLUMN_EM: f64 = 3.0;
+pub const MIN_COLUMN_EM: f64 = 3.0;
 /// Width of the grid's lines, in pixels.
-pub(crate) const LINE_PX: i64 = 1;
+pub const LINE_PX: i64 = 1;
 
 /// One piece of a table: some of its rows.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TablePaint {
-    pub(crate) columns: Arc<ColumnSample>,
-    pub(crate) rows: Vec<RowPaint>,
+pub struct TablePaint {
+    pub columns: Arc<ColumnSample>,
+    pub rows: Vec<RowPaint>,
     /// Whether this piece ends the table, and so draws its bottom line.
-    pub(crate) last: bool,
+    pub last: bool,
 }
 
 /// The rows a table's column widths are measured from, shared by all its pieces.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ColumnSample {
+pub struct ColumnSample {
     /// Which table of the document: the key its measured widths are kept under.
-    pub(crate) table: TableId,
-    pub(crate) count: usize,
-    pub(crate) rows: Vec<RowPaint>,
+    pub table: TableId,
+    pub count: usize,
+    pub rows: Vec<RowPaint>,
     /// Each column's longest sampled line, in characters: for estimating heights before any
     /// layout.
     pub(crate) chars: Vec<usize>,
     /// The images in the sampled rows: one arriving may widen a column.
-    pub(crate) images: Vec<ImageId>,
+    pub images: Vec<ImageId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RowPaint {
-    pub(crate) cells: Vec<CellPaint>,
+pub struct RowPaint {
+    pub cells: Vec<CellPaint>,
     /// A body row with a shaded background (every second one, as on GitHub).
     pub(crate) striped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct CellPaint {
-    pub(crate) text: String,
-    pub(crate) attrs: Vec<TextAttr>,
-    pub(crate) links: Vec<LinkSpan>,
-    pub(crate) align: Align,
+pub struct CellPaint {
+    pub text: String,
+    pub attrs: Vec<TextAttr>,
+    pub links: Vec<LinkSpan>,
+    pub align: Align,
 }
 
 /// Column widths, line to line, for `available` pixels, given each column's natural width
@@ -67,7 +67,8 @@ pub(crate) struct CellPaint {
 /// widths, as on GitHub. One that does not shares the width out: narrow columns keep their
 /// natural width, wide ones split what is left, none narrower than `min` (so a table with many
 /// columns may still be wider than the view).
-pub(crate) fn column_widths(natural: &[i64], available: i64, min: i64) -> Vec<i64> {
+#[must_use]
+pub fn column_widths(natural: &[i64], available: i64, min: i64) -> Vec<i64> {
     let lines = LINE_PX * (i64::try_from(natural.len()).unwrap_or(i64::MAX) + 1);
     let room = (available - lines).max(0);
     if natural.iter().sum::<i64>() <= room {
@@ -92,18 +93,19 @@ pub(crate) fn column_widths(natural: &[i64], available: i64, min: i64) -> Vec<i6
 
 /// Where a table piece's rows, cells and lines go.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Grid {
-    pub(crate) width: i64,
-    pub(crate) height: i64,
+pub struct Grid {
+    pub width: i64,
+    pub height: i64,
     /// The top-left corner of each cell's text, row by row.
-    pub(crate) cells: Vec<Vec<(i64, i64)>>,
-    pub(crate) fills: Vec<(Rect, Shade)>,
+    pub cells: Vec<Vec<(i64, i64)>>,
+    pub fills: Vec<(Rect, Shade)>,
 }
 
 /// The grid of `table` with column `widths` and each cell's text height (`heights`, row by row),
 /// `pad_x` and `pad_y` pixels inside each cell. Every row has a line above it, the table's last
 /// piece one below too; each column boundary is one upright the height of the piece.
-pub(crate) fn grid(
+#[must_use]
+pub fn grid(
     table: &TablePaint,
     widths: &[i64],
     heights: &[Vec<i64>],

@@ -401,3 +401,5 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
 - 2026-12-23: Stage 0 run at the user's word: paranoid-ui shows a line 42 ms sooner than Galley (136
   against 178), below the plan's 50. Stopped there, for the user to decide. Found on the way: Galley's
   `WM_CLASS` is empty (not fixed yet).
+- 2026-12-23: Stage 0 repeated with paranoid-ui b8d7bbd, which remembers its fonts: 66 and 78 ms sooner
+  than Galley, so the mark of 50 is met. Stages 1 and 2 wait for the user.

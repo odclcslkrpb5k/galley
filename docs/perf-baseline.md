@@ -425,3 +425,22 @@ rounds, medians in ms; Galley 96b31bd, paranoid-ui b42a347.
   at once, as it asks for a family, take 45 ms here (median of 20; 17 at best), so most of it is likely that.
 - The observer first missed windows whose page is not white or whose `WM_CLASS` is empty; the runs above
   are after that was put right. Galley's `WM_CLASS` is in fact empty.
+
+### Stage 0 again, with fonts remembered (2026-12-23, paranoid-ui b8d7bbd)
+
+The toolkit now starts with the fonts of its last start and asks fontconfig a second later. Same method
+and Galley; its cache kept inside the repository and written by a start of 2.5 s before the runs. No
+`fc-match` starts before the first frame (`strace`), but for a character that the usual font lacks. Load
+1.6 to 2.4. The power cable was in at the start and end of run 1, and out at the end of run 2.
+
+| Program | Run 1, n=20: text seen | sooner than Galley (95%) | Run 2, n=28: text seen | sooner (95%) |
+|---|---|---|---|---|
+| Galley (GTK) | 178 | | 176 | |
+| a bare X window | 74 | 104 (68 to 126) | | |
+| paranoid-ui, one line | 113 | **66** (48 to 87) | 98 | **78** (58 to 87) |
+| with bold and the mono family | 115 | 63 (51 to 77) | 95 | 82 (55 to 96) |
+| a line with an arrow (font fallback) | 127 | 51 (40 to 77) | | |
+| the first start ever, nothing remembered | 155 | 23 (10 to 54) | | |
+
+**The mark of 50 ms is met.** The window is made after 14 ms instead of 65. What is left is mostly the
+desktop's: a bare window took 74 in the same run, and 56 in the one before.

@@ -8,6 +8,8 @@ allow-indexing-slicing-in-tests = true
 # output.rs for stdout/stderr, and the counted constructor in render/text.rs for Pango
 # layouts, so the probe sees all layout work. Each of those carries an #[expect].
 disallowed-methods = [
+    { path = "std::thread::spawn", reason = "start threads through galley_view::threads: a panic ends the program" },
+    { path = "std::thread::Builder::spawn", reason = "start threads through galley_view::threads: a panic ends the program" },
     { path = "std::io::stdout", reason = "write through crates/app/src/output.rs" },
     { path = "std::io::stderr", reason = "write through crates/app/src/output.rs" },
     { path = "gtk4::prelude::WidgetExt::create_pango_layout", reason = "create layouts through the counted constructor" },

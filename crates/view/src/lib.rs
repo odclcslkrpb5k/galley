@@ -4,7 +4,8 @@
 //! highlighter (`highlight`, `highlighting`), what copying takes (`copying`), the find bar's
 //! matches (`finding`), where links lead (`links`), fetching images (`images`) and their formats
 //! (`sniff`), the scroll indicator (`indicator`), keys and zoom (`navigation`), the command line
-//! (`args`), reading a file into all this (`loading`) and when to read it again (`saving`).
+//! (`args`), reading a file into all this (`loading`) and when to read it again (`saving`), and what
+//! a panic ends (`threads`).
 //!
 //! No GTK, GDK, Pango or cairo, not even through a dependency: scripts/check-boundaries looks at
 //! the whole tree. Two viewers share it (docs/paranoid-ui-plan.md).
@@ -27,4 +28,5 @@ pub mod positions;
 pub mod saving;
 pub mod sniff;
 pub mod table;
+pub mod threads;
 pub mod units;

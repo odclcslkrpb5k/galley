@@ -86,7 +86,7 @@ if ((uninstall)); then
 fi
 
 if [[ -z "${GBK_PREBUILT:-}" ]]; then
-  timeout 1800 scripts/in-docker cargo build --release --locked
+  timeout 1800 scripts/in-docker cargo build --release --locked -p galley
 fi
 built=${GBK_PREBUILT:-target/docker/release/galley}
 # An install from before the rename (gbk-markdown): its files go, its record of the defaults

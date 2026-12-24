@@ -19,7 +19,6 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use galley_core::units::CodeBlockId;
@@ -27,6 +26,7 @@ use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet
 
 use crate::highlight::{CodeSource, Highlights, Token, TokenClass};
 use crate::paint::LeafPaint;
+use crate::threads;
 
 /// Code asked for beyond the end of a paint being laid out: about 400 lines, several screens.
 /// Asking only for what prefetch lays out had every scrolled-to code paint laid out twice,
@@ -430,9 +430,9 @@ fn start(
 ) -> std::io::Result<Thread> {
     let (requests, requests_in) = mpsc::channel();
     let (replies_out, replies) = mpsc::channel();
-    thread::Builder::new()
-        .name("highlighter".to_owned())
-        .spawn(move || run(&sources, &requests_in, &replies_out, slow_base))?;
+    threads::start_named("highlighter", move || {
+        run(&sources, &requests_in, &replies_out, slow_base);
+    })?;
     Ok(Thread { requests, replies })
 }
 
@@ -1179,7 +1179,7 @@ mod tests {
     fn the_work_clock_counts_running_and_not_waiting() {
         let clock = WorkClock::start();
         let before = clock.worked().expect("the kernel counts a thread's time");
-        thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(200));
         let after = clock.worked().expect("still counted");
         let waited = after.saturating_sub(before);
         assert!(waited < Duration::from_millis(100), "{waited:?}");
@@ -1286,7 +1286,7 @@ mod tests {
         while highlighting.busy() {
             assert!(Instant::now() < deadline, "highlighting never finished");
             affected.extend(highlighting.collect());
-            thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         affected.sort_unstable();
         affected.dedup();

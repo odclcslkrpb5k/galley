@@ -204,7 +204,7 @@ a browser would.
 - No syntax highlighting, image decoding or font enumeration before first paint.
 - Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `overflow-checks = true`,
   `strip = "symbols"`. A `profiling` profile inherits release with `debug = "line-tables-only"` and
-  no strip, for sysprof.
+  no strip, for sysprof. `galley-next` has a profile of its own, `release-next`, which unwinds (§7).
 
 ### 4.5 Rendering
 
@@ -744,6 +744,10 @@ exemption). So tests return `()` and use `.expect("what")` and `assert_eq!`. Sha
 - One panic hook in `app` logs payload and location to stderr. Panics in GTK callbacks abort; the
   hook is the only record (Protect, deliberate; the lints above are the Engineer controls that aim
   to make panics unreachable).
+- `galley-next` unwinds, because it decodes images in its own process: a panic there costs that image
+  (`galley_view::threads::contained`; Protect). Any other panic still ends the program, on whichever thread:
+  threads start through `galley_view::threads` only (Engineer: `disallowed_methods`), and the program does not
+  compile with `panic = "abort"` (Engineer).
 
 ### Licences
 
@@ -839,7 +843,8 @@ M5. The viewer is not distributed; review them before it is.
    no tests; a committed minimum test count per binary catches a test suite that shrinks
    silently.
 6. `cargo deny check`
-7. `cargo build --release --locked` (with `GBK_VERSION`, §8 "Releases"), then
+7. `cargo build --release --locked -p galley` and, beside it, `--profile release-next -p galley-next` (with
+   `GBK_VERSION`, §8 "Releases"), then
    `scripts/check-grammars` (no excluded grammar in the binary, §7 "Licences"),
    `scripts/third-party --check` (the notices are current) and `scripts/test-install` (M6:
    install into a throwaway home through install.sh, and uninstall again).
@@ -848,6 +853,7 @@ M5. The viewer is not distributed; review them before it is.
    at each milestone.
 9. Assert the tree is still clean (proptest writes regression files into the repo on failure).
 10. Write a stamp `target/gate/<tree-hash>` where tree-hash = `git rev-parse HEAD^{tree}`.
+11. Where `~/Projects/fetch-builds` is, share this `galley-next` with the user's desktops (its README).
 
 ### Releases
 

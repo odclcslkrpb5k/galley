@@ -50,7 +50,11 @@ step "cargo-deny"
 cargo deny --locked check
 
 step "release build"
-cargo build --release --locked
+# At once: a profile each, so neither waits for the other's build folder.
+cargo build --profile release-next --locked -p galley-next &
+next=$!
+cargo build --release --locked -p galley
+wait "$next"
 
 step "grammar licences"
 scripts/check-grammars

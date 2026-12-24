@@ -31,3 +31,16 @@ mkdir -p target/gate
 touch "target/gate/$tree"
 echo
 echo "gate: passed in $(($(date +%s) - started)) s; tree $tree stamped"
+
+# The trial, for the user's desktops (fetch-builds, a project of its own beside this one, takes it there).
+share=${SHARE_BUILD:-$HOME/Projects/fetch-builds/share-build}
+if [[ -x "$share" ]]; then
+  trial=target/docker/release-next/galley-next
+  hash=$(git rev-parse --short=12 HEAD)
+  got=$("$trial" --version)
+  if [[ "$got" != "galley-next $hash" ]]; then
+    echo "gate: $trial says '$got', expected 'galley-next $hash'; not shared" >&2
+    exit 1
+  fi
+  "$share" "$trial" "$hash"
+fi

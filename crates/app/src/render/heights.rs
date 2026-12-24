@@ -7,7 +7,6 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::FontMapExt as _;
@@ -15,6 +14,7 @@ use gtk::prelude::FontMapExt as _;
 use super::text::{ColumnWidths, Palette, TextSetup, Typesetter};
 use galley_view::image::ImageTable;
 use galley_view::paint::LeafPaint;
+use galley_view::threads;
 
 /// Most leaves per batch, and most time a batch may take: a newer job (a resize) waits for the
 /// batch in progress, and a table piece is dozens of layouts, so a count alone could make that
@@ -58,7 +58,7 @@ impl Worker {
     pub(crate) fn spawn() -> Self {
         let (jobs, job_receiver) = mpsc::channel::<Job>();
         let (batch_sender, batches) = mpsc::channel::<Batch>();
-        thread::spawn(move || run(&job_receiver, &batch_sender));
+        threads::start(move || run(&job_receiver, &batch_sender));
         Self { jobs, batches }
     }
 

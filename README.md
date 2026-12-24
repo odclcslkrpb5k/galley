@@ -70,7 +70,7 @@ The build runs in a container, so the host needs only Docker and Git:
 
 ```sh
 scripts/check                     # the full gate: lints, tests, licences, a smoke run under Xvfb
-scripts/in-docker cargo build --release --locked
+scripts/in-docker cargo build --release --locked -p galley
 ```
 
 The binary is `target/docker/release/galley`. Building outside the container needs Rust

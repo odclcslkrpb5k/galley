@@ -480,3 +480,13 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   widths up, so nothing of ours had to change. Programs built with a toolkit from before ce9853d write
   `~/.cache/paranoid-ui/fonts` in the old format; used in turns with newer ones, each start is a cold one.
   Since d989d6e, taken the same evening, the format is in the file's name, so versions leave each other's alone (Eliminate).
+- 2026-12-24: The project moved from flapper to talos, which has no desktop. The gate shares each `galley-next` it passes
+  through `~/Projects/fetch-builds` (a generic tool, for every project here); flapper and athena fetch it into
+  `~/.local/bin`. The user asked for this: it replaces "never installed" for the trial, not "never released".
+- 2026-12-24: A panic while decoding an image costs that image in `galley-next` (user's decision; plan §7 "Errors and
+  panics"). A panic hook that aborts everywhere else was the first idea and would have been wrong: it cannot see that the
+  toolkit catches panics in its font parser, nor that the JPEG decoder works on threads of its own. So the rule
+  sits where our threads start.
+  Tried in the release build with panics planted where images are decoded and drawn anew: the page stayed, and the other
+  image was shown. Under Xvfb on talos, 60 runs each in turns: 125.6 ms to the first frame before, 127.3 after, within
+  the noise; 10.2 MB became 10.7.

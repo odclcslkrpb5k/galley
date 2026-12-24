@@ -11,13 +11,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::image::{ImageInfo, ImageSource, ImageTable, too_many_pixels};
 use crate::links;
 use crate::paint::LeafPaint;
 use crate::sniff::{Format, Sniffed, sniff};
+use crate::threads;
 use galley_core::units::ImageId;
 
 /// Threads loading at once: enough for a README's row of badges, few enough to be polite.
@@ -443,7 +443,7 @@ fn start<P: Picture>(arrivals: &Sender<Arrival<P>>, decode: &Arc<Decode<P>>) -> 
         let arrivals = arrivals.clone();
         let agent = Arc::clone(&agent);
         let decode = Arc::clone(decode);
-        thread::spawn(move || {
+        drop(threads::start(move || {
             loop {
                 // One thread waits on the queue at a time; the lock is released before loading.
                 let next = queue
@@ -458,7 +458,7 @@ fn start<P: Picture>(arrivals: &Sender<Arrival<P>>, decode: &Arc<Decode<P>>) -> 
                     return;
                 }
             }
-        });
+        }));
     }
     requests
 }
@@ -649,7 +649,7 @@ mod tests {
             if !gallery.busy() {
                 break;
             }
-            thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(10));
         }
         changed
     }

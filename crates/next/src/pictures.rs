@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
 
 use galley_core::units::ImageId;
 use galley_view::image::MAX_SIDE;
 use galley_view::images::{self, Decoded, ImageError, examine};
+use galley_view::threads::{self, contained};
 use paranoid_ui::{DrawingFonts, Image, ImageFile, ImageFormat, NoFonts, Proxy, Size};
 
 use crate::Message;
@@ -49,11 +49,16 @@ fn error(why: &paranoid_ui::ImageError) -> ImageError {
     }
 }
 
-/// Decodes an image file. WebP and BMP are not read by the toolkit.
+/// Decodes an image file. WebP and BMP are not read by the toolkit. A file that the decoder panics at is
+/// a corrupt one: it was made by a stranger, and must not end the program.
 pub(crate) fn decode(
     bytes: &[u8],
     fonts: &Arc<DrawingFonts>,
 ) -> Result<Decoded<Picture>, ImageError> {
+    contained(|| read(bytes, fonts)).unwrap_or(Err(ImageError::Corrupt))
+}
+
+fn read(bytes: &[u8], fonts: &Arc<DrawingFonts>) -> Result<Decoded<Picture>, ImageError> {
     examine(bytes)?;
     let file = ImageFile::new(bytes).map_err(|why| error(&why))?;
     let own = file.size();
@@ -189,13 +194,14 @@ impl Maker {
         let bell = self.bell.get_or_insert_with(|| {
             let (bell, rung) = mpsc::channel();
             let (proxy, wishes) = (proxy.clone(), Arc::clone(&self.wishes));
-            drop(thread::spawn(move || {
+            drop(threads::start(move || {
                 // Rung once a wish, so none is left when it is waited for.
                 for () in rung {
                     let Some((id, (picture, size))) = lock(&wishes).pop_first() else {
                         continue;
                     };
-                    let image = picture.made(size).map(Arc::new);
+                    // A drawing is read again here, so a panic is contained as in `decode`.
+                    let image = contained(|| picture.made(size)).flatten().map(Arc::new);
                     if proxy.send(Message::Made(Made { id, size, image })).is_err() {
                         return;
                     }
@@ -272,8 +278,9 @@ mod tests {
         assert_eq!(refused(&bmp), Err(ImageError::NotAnImage));
     }
 
-    /// The toolkit decodes in this process, and a release build ends at a panic: no damage to a file may
-    /// cause one. Each file is cut off at every byte, and has every byte replaced.
+    /// The toolkit decodes in this process. A panic would be contained, and is a fault all the same: no
+    /// damage to a file may cause one, so this goes around `decode`, which hides them. Each file is cut off at every byte, and
+    /// has every byte replaced.
     #[test]
     fn damaged_files_are_refused_or_drawn_and_never_panic() {
         let files: [&[u8]; 5] = [
@@ -285,7 +292,7 @@ mod tests {
         ];
         let fonts = Arc::new(DrawingFonts::default());
         let (mut drawn, mut refused) = (0, 0);
-        let mut try_one = |bytes: &[u8]| match decode(bytes, &fonts) {
+        let mut try_one = |bytes: &[u8]| match read(bytes, &fonts) {
             Ok(_) => drawn += 1,
             Err(_) => refused += 1,
         };

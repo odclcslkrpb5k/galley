@@ -10,7 +10,7 @@
 //! that truncates first), and a file gone is noticed, its last version left on show.
 
 use std::path::PathBuf;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
@@ -22,6 +22,7 @@ use super::notice::Message;
 use crate::document_view::{Opened, Start};
 use galley_view::loading::{self, LoadError, Loaded};
 use galley_view::saving::{CONFIRM_EMPTY, Change, delay};
+use galley_view::threads;
 
 /// How often the reading thread is checked for being done.
 const READ_POLL: Duration = Duration::from_millis(16);
@@ -147,9 +148,7 @@ impl DocumentView {
             self.reload.borrow_mut().again = true;
             return;
         }
-        let reader = thread::Builder::new()
-            .name("reload".to_owned())
-            .spawn(move || loading::load(&path));
+        let reader = threads::start_named("reload", move || loading::load(&path));
         let reader = match reader {
             Ok(reader) => reader,
             Err(error) => {

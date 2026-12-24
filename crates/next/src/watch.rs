@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use galley_view::loading::{LoadError, Loaded, load};
 use galley_view::saving::{CONFIRM_EMPTY, Change, delay};
+use galley_view::threads;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::io::Errno;
@@ -37,7 +38,7 @@ pub(crate) fn watch(path: &Path, tell: impl Fn() -> bool + Send + 'static) -> Re
     let name = target.file_name().ok_or(Errno::ISDIR)?.to_owned();
     let folder = folder.to_owned();
     let mut events = begin(&folder)?;
-    drop(thread::spawn(move || {
+    drop(threads::start(move || {
         loop {
             while let Ok(()) = wait(&events, &name) {
                 if !tell() {

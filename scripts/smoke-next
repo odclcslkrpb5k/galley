@@ -22,7 +22,7 @@ if [[ -z "$part" ]]; then
   exit "$fail"
 fi
 xdotool getdisplaygeometry >/dev/null || { echo "smoke-next $part: no X server" >&2; exit 1; }
-trial=${CARGO_TARGET_DIR:-target}/release/galley-next
+trial=${CARGO_TARGET_DIR:-target}/release-next/galley-next
 trial_path=$(realpath "$trial")
 XDG_CONFIG_HOME=$(mktemp -d)
 work=$(mktemp -d)

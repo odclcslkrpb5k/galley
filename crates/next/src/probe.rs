@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use galley_view::args::ProbeArgs;
+use galley_view::threads;
 use paranoid_ui::{Proxy, UiError};
 
 use crate::Message;
@@ -23,7 +24,7 @@ pub(crate) fn say(report: impl std::fmt::Display) -> Result<(), UiError> {
 
 /// Has `update` look again and again, until the program ends.
 pub(crate) fn tick(proxy: Proxy<Message>) {
-    drop(thread::spawn(move || {
+    drop(threads::start(move || {
         while proxy.send(Message::Probe).is_ok() {
             thread::sleep(LOOK_EVERY);
         }

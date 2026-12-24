@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use bar::Bar;
@@ -29,6 +28,7 @@ use galley_view::args::{self, Args, Mode, ProbeArgs, Theme};
 use galley_view::copying::{COPY_DOCUMENT, Choice};
 use galley_view::loading::{LoadError, Loaded, load};
 use galley_view::navigation::Action;
+use galley_view::threads;
 use output::{print_line, report_error};
 use outside::Outside;
 use page::{AllLaid, Opened, Page};
@@ -40,6 +40,16 @@ use paranoid_ui::{
 use pictures::Made;
 use probe::{Frames, Report, say};
 use watch::Reread;
+
+// An image that its decoder panics at must cost that image only (`galley_view::threads`).
+#[cfg(panic = "abort")]
+compile_error!("galley-next must unwind: build it with --profile release-next");
+
+/// The commit this was built from (scripts/check sets it for the gate's build), or "dev".
+const VERSION: &str = match option_env!("GBK_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};
 
 /// The window's default size and least size.
 const SIZE: Size = Size::new(900, 1000);
@@ -256,7 +266,7 @@ impl Viewer {
         };
         let (proxy, reads) = (program.proxy(), self.reads.clone());
         // If the program ends meanwhile, there is nobody to tell.
-        drop(thread::spawn(move || {
+        drop(threads::start(move || {
             drop(proxy.send(reread(&file, &reads)));
         }));
     }
@@ -503,7 +513,7 @@ impl Viewer {
         let mut files = files.into_iter();
         if let Some(path) = files.next() {
             let (proxy, path, number) = (program.proxy(), absolute(path), self.reads.next());
-            drop(thread::spawn(move || {
+            drop(threads::start(move || {
                 let parcel = Arc::new(Mutex::new(Some(load(&path))));
                 // If the program has ended, nobody wants it.
                 drop(proxy.send(Message::Opened(path, number, parcel)));
@@ -681,7 +691,7 @@ impl Viewer {
         token.give_to(&mut command);
         let mut child = command.spawn().inspect_err(|_| token.failed())?;
         // Waited for, so that no dead process is left behind.
-        drop(thread::spawn(move || child.wait()));
+        drop(threads::start(move || child.wait()));
         Ok(())
     }
 }
@@ -806,7 +816,7 @@ fn window_key(key: Key, held: Modifiers) -> Message {
 
 /// Opens something in another program, and has the user told what there is to say.
 fn start_outside(proxy: Proxy<Message>, token: LaunchToken, what: Outside) {
-    drop(thread::spawn(move || {
+    drop(threads::start(move || {
         let told = match outside::open(&what, &token) {
             Ok(told) => told,
             Err(why) => Some(why.to_string()),
@@ -975,11 +985,11 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
     let title = title_of(file.as_deref());
     // Read and parsed while the toolkit connects.
     let path = file.clone();
-    let reading = thread::spawn(move || match path {
+    let reading = threads::start(move || match path {
         Some(path) => load(&path),
         None => Ok(galley_view::loading::nothing()),
     });
-    let icon = thread::spawn(|| pictures::drawing(ICON, ICON_SIZE));
+    let icon = threads::start(|| pictures::drawing(ICON, ICON_SIZE));
     let is_dark = match args.theme {
         Theme::System => desktop::is_dark(),
         Theme::Light => false,
@@ -999,7 +1009,7 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
         let is_loading = !reading.is_finished();
         let loaded = if is_loading {
             let proxy = proxy.clone();
-            drop(thread::spawn(move || {
+            drop(threads::start(move || {
                 let parcel = Arc::new(Mutex::new(reading.join().ok()));
                 // If the program has ended, nobody wants it.
                 drop(proxy.send(Message::Loaded(parcel)));
@@ -1070,6 +1080,10 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
 }
 
 fn main() -> ExitCode {
+    threads::whole(program)
+}
+
+fn program() -> ExitCode {
     let started = Instant::now();
     let args = match args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
@@ -1085,7 +1099,7 @@ fn main() -> ExitCode {
     }
     let text = match args.mode {
         Mode::Help => Some(args::USAGE.to_owned()),
-        Mode::Version => Some(format!("galley-next {}", env!("CARGO_PKG_VERSION"))),
+        Mode::Version => Some(format!("galley-next {VERSION}")),
         // It is not released, and so has no notices of its own yet.
         Mode::Licenses => Some("galley-next is a trial build: see galley --licenses".to_owned()),
         Mode::Document | Mode::Welcome | Mode::EmptyWindow => None,

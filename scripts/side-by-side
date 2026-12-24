@@ -23,10 +23,11 @@ RIPGREP = ROOT + "crates/core/tests/data/corpus/BurntSushi__ripgrep/input.md"
 AWESOME = ROOT + "crates/core/tests/data/corpus/rust-unofficial__awesome-rust/input.md"
 ENV = {**os.environ, "XDG_CACHE_HOME": ROOT + "target/side-by-side"}
 PROGRAMS = ("galley", "galley-next")
+PROFILE = {"galley": "release", "galley-next": "release-next"}
 random.seed()
 
 def command(program, file, *more):
-    return [ROOT + "target/docker/release/" + program, "--offline", "--theme=light", *more, file]
+    return [ROOT + "target/docker/" + PROFILE[program] + "/" + program, "--offline", "--theme=light", *more, file]
 
 def fixture(name):
     return {"ripgrep": RIPGREP, "awesome-rust": AWESOME}.get(name, FIX + name + ".md")

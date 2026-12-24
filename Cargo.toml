@@ -90,6 +90,12 @@ panic = "abort"
 overflow-checks = true
 strip = "symbols"
 
+# galley-next alone: it decodes images in its own process, and a panic there must cost the image and not the
+# program (galley_view::threads). Cargo has this setting per profile and not per package.
+[profile.release-next]
+inherits = "release"
+panic = "unwind"
+
 # For sysprof: the release build with line tables and symbols.
 [profile.profiling]
 inherits = "release"

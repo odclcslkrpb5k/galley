@@ -163,8 +163,8 @@ What was fixed, and how, is in docs/claude-notes.md; what changed for the reader
 Not done: rules and notices that both programs word for themselves stay double, because one of the two goes at stage
 6 or soon after. A picture too large to be made in its size is a box, whose note says so.
 
-**Before stage 6:** the user has read with `galley-next` for at least a week (user, 2026-12-24), and has decided how
-a panic while decoding an image is contained (§7). Answered 2026-12-24: accessibility (§2) and question 3 (§6).
+**Before stage 6:** the user has read with `galley-next` for at least a week (user, 2026-12-24). Answered 2026-12-24:
+accessibility (§2), question 3 (§6), and a panic while decoding an image (§7).
 
 **Stage 6. The switch,** on the user's word alone: `galley-next` becomes `galley`, and what happens to
 the GTK version follows from question 3 in §6. The last GTK release stays downloadable, so going back is
@@ -286,6 +286,8 @@ name there, and their licences (MIT) join the notices.
 - **Images from the internet** would be decoded in Galley's own process; now glycin decodes PNG, JPEG, GIF
   and SVG in another. The codecs forbid `unsafe` and bound their work, but `ImageFile` does not contain a panic: a
   `catch_unwind` around each read would do nothing, since release builds abort at a panic. Stage 3 tests damaged files
-  instead (none panicked). Before stage 6: unwind in the new program's release build, or decode in another process?
+  instead (none panicked). *Decided and built 2026-12-24* (user): `galley-next` unwinds, and a panic costs the image.
+  Another process would also contain a stack overflow or a hang; the codecs bound their work and memory, so it waits
+  for a decoder in C, or for an image that hangs the program.
 - **Two versions drift apart.** During stages 3 to 5 the GTK version gets fixes and no features, unless the
   user asks for one.

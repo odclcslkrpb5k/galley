@@ -33,6 +33,7 @@ use galley_view::links::{self, Opening};
 use galley_view::loading::Loaded;
 use galley_view::navigation::{self, Action, History, WheelZoom};
 use galley_view::paint::{LeafPaint, Target, first_paint_of};
+use galley_view::threads;
 use galley_view::units;
 use paranoid_ui::{
     Action as DropAction, Context, DragOver, DrawingFonts, Family, Got, Image, Key, Measure,
@@ -769,7 +770,7 @@ impl Page {
         let epoch = self.next_epoch();
         let (document, proxy) = (Arc::clone(&self.shown.document), self.proxy.clone());
         let (newest, images) = (Arc::clone(&self.epoch), document.images.version());
-        drop(thread::spawn(move || {
+        drop(threads::start(move || {
             let started = Instant::now();
             let is_wanted = || newest.load(Ordering::Relaxed) == epoch;
             let heights = Arc::new(document.heights(look, &typefaces, &is_wanted));

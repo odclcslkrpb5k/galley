@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use gtk::prelude::*;
@@ -24,6 +24,7 @@ use gtk::{gio, glib};
 use document_view::DocumentView;
 use galley_view::args::{self, Args, Mode, Startup, Theme};
 use galley_view::loading::{LoadError, Loaded, load};
+use galley_view::threads;
 use output::report_error;
 use probe::Probe;
 use renderer::EnvChange;
@@ -112,7 +113,7 @@ fn main() -> ExitCode {
     // Read and parse the file on a worker while GTK starts and the window is mapped
     // (docs/plan.md §4.4).
     let loader: Option<Loader> = match (args.mode, args.file.clone()) {
-        (Mode::Document, Some(path)) => Some(thread::spawn(move || load(&path))),
+        (Mode::Document, Some(path)) => Some(threads::start(move || load(&path))),
         (
             Mode::Document
             | Mode::Welcome

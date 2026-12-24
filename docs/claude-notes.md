@@ -479,3 +479,4 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
 - 2026-12-23: paranoid-ui moved to bd4076b in stage 5: kerning, and a file dialog changed after the user's trial. We add no
   widths up, so nothing of ours had to change. Programs built with a toolkit from before ce9853d write
   `~/.cache/paranoid-ui/fonts` in the old format; used in turns with newer ones, each start is a cold one.
+  Since d989d6e, taken the same evening, the format is in the file's name, so versions leave each other's alone (Eliminate).

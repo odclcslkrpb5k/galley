@@ -75,6 +75,7 @@ Lost or different:
 - The file dialog is the toolkit's.
 - **Screen readers see nothing.** GTK tells them the window's parts, though not the page's text (Galley draws that
   itself); the toolkit has no accessibility at all. Found missing from this list by the review of stage 5.
+  *Accepted for the switch* (user, 2026-12-24); a stretch goal after it (stage 6).
 - Light or dark comes from `--theme`, or else from the theme's name or GTK's settings file, not from the portal.
 - On Wayland it would run through XWayland, as any X11 program.
 
@@ -162,11 +163,14 @@ What was fixed, and how, is in docs/claude-notes.md; what changed for the reader
 Not done: rules and notices that both programs word for themselves stay double, because one of the two goes at stage
 6 or soon after. A picture too large to be made in its size is a box, whose note says so.
 
-**Before stage 6,** for the user: question 3 below; no accessibility (§2); and images decoded in our own process (§7).
+**Before stage 6:** the user has read with `galley-next` for at least a week (user, 2026-12-24), and has decided how
+a panic while decoding an image is contained (§7). Answered 2026-12-24: accessibility (§2) and question 3 (§6).
 
 **Stage 6. The switch,** on the user's word alone: `galley-next` becomes `galley`, and what happens to
 the GTK version follows from question 3 in §6. The last GTK release stays downloadable, so going back is
 one command.
+
+**Stretch goal, after stage 6:** screen readers (user, 2026-12-24). It needs accessibility in the toolkit first.
 
 ## 4. What is measured, and what counts as good enough
 
@@ -270,6 +274,8 @@ name there, and their licences (MIT) join the notices.
    switch, the new one becomes the release only if text is shaped by then; until it is, keep the GTK
    version as the public release, with security fixes only. Keeping both for good means every feature
    twice, and I advise against that.
+   *Answered 2026-12-24:* the GTK version is kept until `galley-next` is promoted, which is not before the user has
+   used it for at least a week.
 
 ## 7. Risks
 

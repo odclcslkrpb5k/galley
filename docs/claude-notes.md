@@ -417,8 +417,8 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   `crates/next` only, which may not link GTK (Engineer: check-boundaries).
 - 2026-12-23: Found, not fixed: Galley's text is a third larger than the desktop's font size. GTK 4 gives the
   widget's font size in pixels (absolute) and `TextSetup::of` takes it for points: 10 pt becomes 13.3 pt. The
-  trial copies this so that the two compare. Whether to correct it is the user's choice, since it changes
-  a look they are used to.
+  trial copies this so that the two compare. *Kept* (user, 2026-12-24): the size is right as it is, in both
+  programs. Do not "correct" it.
 - 2026-12-23: Stage 3 of the paranoid-ui plan, approved by the user: `galley-next` is a viewer to read with (the plan
   lists what came out differently). Image fetching and the rules for rereading a saved file moved to `galley-view`,
   so both programs share them. Its smoke run is a script of its own, `scripts/smoke-next`, which the gate runs beside

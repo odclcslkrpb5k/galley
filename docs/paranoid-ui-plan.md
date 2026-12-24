@@ -59,7 +59,8 @@ text can be selected.
 
 Lost or different:
 
-- Letters stand differently, a little less even; no ligatures. Lines break in other places.
+- Letters stand a little differently, in whole pixels; no ligatures. Lines break in other places. (Pairs of letters are
+  kerned since paranoid-ui bd4076b, 2026-12-23.)
 - Arabic, Hebrew and Hindi are not readable, until the toolkit shapes text.
 - Chinese and Japanese are shown, and cannot be typed in the find bar. Accents can.
 - **One wall fewer around images from the internet.** Today glycin decodes PNG, JPEG, GIF and SVG in a
@@ -235,7 +236,8 @@ Fidelity:
 
 **Before stage 6:**
 
-6. **Shaping,** at least kerning, depending on question 2 in §6.
+6. **Shaping,** at least kerning, depending on question 2 in §6. *Kerning is there* (bd4076b); ligatures, Arabic, Hebrew
+   and Hindi are not.
 7. **A word on stability:** we pin a commit, so we need to be told what a newer one breaks.
 
 **Later, or never:** WebP (one image in our corpus) and BMP; input methods; an ellipsis at the end

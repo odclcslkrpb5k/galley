@@ -476,3 +476,6 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
 - 2026-12-23: The gate failed once at load 25 on Galley's Escape check in `scripts/smoke`: it asked two runs for the same
   top leaf, and they can be one apart, as exact heights come sooner or later (1 run in 8 at that load). One leaf is
   allowed now; a dead Escape still fails, by the bar that stays (Engineer).
+- 2026-12-23: paranoid-ui moved to bd4076b in stage 5: kerning, and a file dialog changed after the user's trial. We add no
+  widths up, so nothing of ours had to change. Programs built with a toolkit from before ce9853d write
+  `~/.cache/paranoid-ui/fonts` in the old format; used in turns with newer ones, each start is a cold one.

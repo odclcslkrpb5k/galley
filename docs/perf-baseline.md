@@ -602,3 +602,8 @@ Memory after scrolling to the end, after the fixes (fewer layouts are kept out o
 list-1mb 27.8, readme-200kb 47.6, less than Galley on every document. Measured at load 10 to 15, which memory does not
 mind much; the frames of that run say nothing. Those of a quieter one, one run each against the build before (load 2):
 table-1mb dropped 1 before and none after, code-1mb 2 and 2, readme-200kb 3 and 2; p99 busy 7.2, 9.4 and 8.5 ms after.
+
+**Kerning** (paranoid-ui 72176d7 to bd4076b, same evening), spawn to first text, 25 rounds in random turns, load 5, medians
+in ms: one line 40 without, 39 with; ripgrep README 49, 49; table-1mb 207, 203. No cost to be seen. Each build needs a font
+cache of its own for this: the older one writes the file in another format, so in a shared folder the newer started cold
+every time, and looked 100 to 150 ms slower. The observer also ends a program before it has written its cache: fill it first.

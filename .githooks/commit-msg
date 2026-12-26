@@ -1,0 +1,5 @@
+#!/bin/sh
+# As pre-commit, for the message.
+tool=$HOME/.local/share/agora/guard-agora
+[ -x "$tool" ] || exit 0
+exec "$tool" guard check --message "$1"

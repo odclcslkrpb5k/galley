@@ -1,0 +1,6 @@
+#!/bin/sh
+# Refuses a commit whose changes name the user's machines or private projects: this repository is public.
+# The list is in the user's own tool (agora guard), so elsewhere, where that is not installed, this does nothing.
+tool=$HOME/.local/share/agora/guard-agora
+[ -x "$tool" ] || exit 0
+exec "$tool" guard check

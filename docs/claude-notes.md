@@ -33,7 +33,7 @@ Optimisation goals, in priority order as stated:
 | 2026-10-11 | Native rendering: comrak AST -> own block model -> Pango layouts in a custom scrollable widget, laying out only blocks near the viewport | Startup and scroll cost independent of document size |
 | 2026-10-11 | Rejected WebKitGTK (and Tauri, which uses it) | Web process spawn costs hundreds of ms and ~100 MB before first paint |
 | 2026-10-11 | Build environment is Docker, base image `ubuntu:26.04` | Binary runs on the host and links the host's GTK4; matching glibc/GTK versions avoids mismatches |
-| 2026-10-11 | Adopt a Rust version of the "paranoid TypeScript" rules (see below) | User's standard from `~/Projects/hygeia-standard/docs/paranoid-typescript.md` (read-only; outside this repo) |
+| 2026-10-11 | Adopt a Rust version of the "paranoid TypeScript" rules (see below) | User's own standard, paranoid-typescript (outside this repo) |
 | 2026-10-11 | `app` must not depend on comrak; cargo-deny `wrappers` restricts comrak to `core` | Eliminate: renderer can't see parser types; deny rule keeps it so |
 | 2026-10-11 | `anyhow` banned via cargo-deny | Engineer: errors stay typed enums in our own words |
 | 2026-10-11 | Keep `clippy::indexing_slicing`; iterate instead of index, `#[expect(..., reason)]` for the rest | Engineer lint; most hits removed by Eliminate rewrites |
@@ -480,13 +480,16 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   widths up, so nothing of ours had to change. Programs built with a toolkit from before ce9853d write
   `~/.cache/paranoid-ui/fonts` in the old format; used in turns with newer ones, each start is a cold one.
   Since d989d6e, taken the same evening, the format is in the file's name, so versions leave each other's alone (Eliminate).
-- 2026-12-24: The project moved from flapper to talos, which has no desktop. The gate shares each `galley-next` it passes
-  through `~/Projects/fetch-builds` (a generic tool, for every project here); flapper and athena fetch it into
+- 2026-12-24: The project moved from the user's desktop to a build machine that has none. The gate shares each `galley-next` it passes
+  through `~/Projects/fetch-builds` (a generic tool, for every project here); the desktops fetch it into
   `~/.local/bin`. The user asked for this: it replaces "never installed" for the trial, not "never released".
 - 2026-12-24: A panic while decoding an image costs that image in `galley-next` (user's decision; plan §7 "Errors and
   panics"). A panic hook that aborts everywhere else was the first idea and would have been wrong: it cannot see that the
   toolkit catches panics in its font parser, nor that the JPEG decoder works on threads of its own. So the rule
   sits where our threads start.
   Tried in the release build with panics planted where images are decoded and drawn anew: the page stayed, and the other
-  image was shown. Under Xvfb on talos, 60 runs each in turns: 125.6 ms to the first frame before, 127.3 after, within
+  image was shown. Under Xvfb on the build machine, 60 runs each in turns: 125.6 ms to the first frame before, 127.3 after, within
   the noise; 10.2 MB became 10.7.
+- 2026-12-26: No names of the user's machines or work projects in this repository, which is public: `.githooks` refuses
+  them in changes and messages, by the user's `agora guard` where it is installed (Engineer; user-approved). Those that
+  were in these notes are reworded; older commits keep them.

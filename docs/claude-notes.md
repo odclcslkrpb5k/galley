@@ -480,6 +480,7 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   widths up, so nothing of ours had to change. Programs built with a toolkit from before ce9853d write
   `~/.cache/paranoid-ui/fonts` in the old format; used in turns with newer ones, each start is a cold one.
   Since d989d6e, taken the same evening, the format is in the file's name, so versions leave each other's alone (Eliminate).
+  At a3d5332 (2026-12-26): the file dialog lists unmounted drives and mounts them through gvfs over D-Bus (`paranoid-dbus`, the user's own, new in deny.toml). No code of ours changed for it. Mounting a real drive is untried.
 - 2026-12-24: The project moved from the user's desktop to a build machine that has none. The gate shares each `galley-next` it passes
   through `~/Projects/fetch-builds` (a generic tool, for every project here); the desktops fetch it into
   `~/.local/bin`. The user asked for this: it replaces "never installed" for the trial, not "never released".

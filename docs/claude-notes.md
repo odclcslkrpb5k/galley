@@ -495,6 +495,7 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   them in changes and messages, by the user's `agora guard` where it is installed (Engineer; user-approved). Those that
   were in these notes are reworded; older commits keep them.
 - 2026-12-27: **Chase**, showing one application's view (a *forme*) inside another, is proposed in [chase-plan.md](chase-plan.md):
-  Galley with the coming editor beside the page, and Galley's page in Quoin's tabs. The specification is paranoid-ui's. The user decided the
-  names, that Quoin asks before remote images load, that the editor saves on Ctrl+S with a recovery file, and that
+  Galley's page in Quoin's tabs, and then whatever is installed. The specification is paranoid-ui's. After its review a forme is always a
+  process, and the editor beside Galley's page is a plain widget that needs no Chase. The user decided the names, that Quoin asks before
+  remote images load, that saving is by Ctrl+S with a recovery file, in a crate in paranoid-ui's repository, and that
   the edit mode waits for the switch from GTK. Nothing is built.

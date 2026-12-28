@@ -500,7 +500,7 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   remote images load, that saving is by Ctrl+S with a recovery file, in a crate in paranoid-ui's repository, and that
   the edit mode waits for the switch from GTK. The third draft, with the reviews of all five other sessions, is approved (user, same day): a new
   process for each file, the next one started ahead; a small program that fetches remote images after a yes, which counts until the file is closed
-  and for the addresses asked about; a forme only for a file that is opened, and only once it is confined. paranoid-ui takes the document over.
+  and for the addresses asked about; a forme only for a file that is opened, and only once it is confined. paranoid-ui has taken the document over (its docs/chase.md).
   Ours to do: source lines in the model, now; the page as a crate and a forme, once the contract is there. Nothing is built.
 - 2026-12-27: Each leaf knows its **source lines**, and `Document::source` keeps the text (groundwork for the edit mode). `galley-next` uses
   them to keep the place when the file changes (`galley_view::keeping`): it kept the leaf's number before, so a paragraph added above moved the

@@ -20,7 +20,7 @@ use std::ops::Range;
 
 use crate::units::{
     AnchorId, ByteOffset, CodeBlockId, ContextId, DetailsId, FootnoteId, ImageId, LeafId, LineNo,
-    LinkId, RowNo, TableId,
+    LinkId, RowNo, SourceLine, TableId,
 };
 
 /// Most lines of a code block in one leaf.
@@ -33,6 +33,8 @@ pub const LEAF_TEXT_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Document {
+    /// The file's text, as it was parsed: without a byte-order mark, and with LF line endings.
+    pub(crate) source: String,
     pub(crate) leaves: Vec<Leaf>,
     pub(crate) contexts: Vec<Context>,
     pub(crate) links: Vec<Link>,
@@ -48,6 +50,12 @@ pub struct Document {
 }
 
 impl Document {
+    /// The file's text as it was parsed. `Leaf::lines` counts its lines.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
     #[must_use]
     pub fn leaves(&self) -> &[Leaf] {
         &self.leaves
@@ -187,9 +195,17 @@ pub struct Leaf {
     /// The innermost container this leaf sits in, if any.
     pub(crate) context: Option<ContextId>,
     pub(crate) align: Align,
+    pub(crate) lines: Range<SourceLine>,
 }
 
 impl Leaf {
+    /// The lines of the file it was made from: at least one. Leaves of one long paragraph or one block
+    /// of HTML have the same, and those of footnotes are not in order.
+    #[must_use]
+    pub fn lines(&self) -> &Range<SourceLine> {
+        &self.lines
+    }
+
     #[must_use]
     pub fn kind(&self) -> &LeafKind {
         &self.kind

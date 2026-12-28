@@ -2,7 +2,7 @@
 //! its parts go (`geometry`, `table`, `image`), where every leaf starts and how the view stays
 //! anchored while heights change (`positions`, over `fenwick`), code's tokens and their
 //! highlighter (`highlight`, `highlighting`), what copying takes (`copying`), the find bar's
-//! matches (`finding`), where links lead (`links`), fetching images (`images`) and their formats
+//! matches (`finding`), where a place is once the file has changed (`keeping`), where links lead (`links`), fetching images (`images`) and their formats
 //! (`sniff`), the scroll indicator (`indicator`), keys and zoom (`navigation`), the command line
 //! (`args`), reading a file into all this (`loading`) and when to read it again (`saving`), and what
 //! a panic ends (`threads`).
@@ -20,6 +20,7 @@ pub mod highlighting;
 pub mod image;
 pub mod images;
 pub mod indicator;
+pub mod keeping;
 pub mod links;
 pub mod loading;
 pub mod navigation;

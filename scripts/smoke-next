@@ -168,6 +168,14 @@ pages() {
     [[ "$(field document_height "$reloaded")" == "$(field document_height "$clicked")" ]] ||
       bad "$name.md is not shown as it is now: $reloaded / $clicked"
   done
+
+  # With three paragraphs more above, the view stays at the text it was at.
+  cp "$links" "$work/kept.md"
+  { printf 'New one.\n\nNew two.\n\nNew three.\n\n' && cat "$links"; } >"$work/longer.md"
+  probe_run before --anchor=end --click-at=1,1 "$links"
+  probe_run kept --anchor=end --rewrite-with="$work/longer.md" "$work/kept.md"
+  [[ "$(field reloads "$kept") $(field top_leaf "$kept")" == "1 $(($(field top_leaf "$before") + 3))" ]] ||
+    bad "the view did not stay at its text when the file grew above it: $kept / $before"
 }
 
 moving() {

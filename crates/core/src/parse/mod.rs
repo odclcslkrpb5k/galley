@@ -3,6 +3,7 @@
 //! check refuses comrak code anywhere else.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use comrak::nodes::{AlertType, AstNode, ListDelimType, ListType, NodeValue, TableAlignment};
 use comrak::{Anchorizer, Arena, Options, parse_document};
@@ -70,6 +71,7 @@ pub(crate) fn parse(text: &str, mut builder: Builder) -> Document {
     let mut walker = Walker {
         builder,
         source: text,
+        line_count: text.lines().count().max(1),
         footnotes,
         lowered_footnotes: Vec::new(),
     };
@@ -108,11 +110,19 @@ struct Walker<'s> {
     builder: Builder,
     /// The Markdown text, for what comrak's tree does not keep (a custom alert title as written).
     source: &'s str,
+    line_count: usize,
     footnotes: HashMap<String, (FootnoteId, usize)>,
     lowered_footnotes: Vec<FootnoteId>,
 }
 
 impl Walker<'_> {
+    /// A block's lines in the source, counted from 0: at least one, and none that is not there.
+    fn lines<'a>(&self, node: &'a AstNode<'a>) -> Range<usize> {
+        let at = node.data().sourcepos;
+        let start = at.start.line.saturating_sub(1).min(self.line_count - 1);
+        start..at.end.line.clamp(start + 1, self.line_count)
+    }
+
     fn children<'a>(&mut self, node: &'a AstNode<'a>) {
         for child in node.children() {
             self.block(child);
@@ -127,6 +137,8 @@ impl Walker<'_> {
             Container::ListItem { .. } | Container::Footnote(_)
         );
         let token = self.builder.begin_container(container);
+        // For the leaf of one that has nothing in it.
+        self.builder.at_lines(self.lines(node));
         self.children(node);
         self.close(token, needs_leaf);
     }
@@ -143,6 +155,8 @@ impl Walker<'_> {
         reason = "one arm per comrak block type, each short; splitting would scatter the mapping"
     )]
     fn block<'a>(&mut self, node: &'a AstNode<'a>) {
+        let lines = self.lines(node);
+        self.builder.at_lines(lines.clone());
         let data = node.data();
         match &data.value {
             NodeValue::Document
@@ -174,6 +188,7 @@ impl Walker<'_> {
                     let line = data.sourcepos.start.line;
                     self.titled_alert(line, node);
                 } else {
+                    self.builder.at_lines(lines.start..lines.start + 1);
                     let token = self.builder.begin_alert(kind);
                     self.children(node);
                     self.close(token, false);
@@ -211,7 +226,9 @@ impl Walker<'_> {
             }
             NodeValue::CodeBlock(code) => {
                 let language = code.info.split_whitespace().next().unwrap_or("");
-                self.builder.code_block(language, &code.literal);
+                let first = lines.start + usize::from(code.fenced);
+                self.builder
+                    .code_block(language, &code.literal, Some(first));
             }
             NodeValue::HtmlBlock(html) => self.builder.html_block(&html.literal),
             NodeValue::Paragraph => {
@@ -259,11 +276,13 @@ impl Walker<'_> {
                         rows.push(cells);
                     }
                 }
-                self.builder.table(Table {
+                let table = Table {
                     alignments: table.alignments.iter().copied().map(align).collect(),
                     header,
                     rows,
-                });
+                };
+                // After the header and the line below it.
+                self.builder.table(table, Some(lines.start + 2));
             }
             // Inline content never stands as a block; if it ever did, keep its text.
             NodeValue::TableRow(_)
@@ -301,9 +320,12 @@ impl Walker<'_> {
     /// `>[!TIP]` with no space after `>`: comrak reads a plain quote, GitHub an alert. The
     /// marker text (and the line break after it) is not shown.
     fn unspaced_alert<'a>(&mut self, kind: AlertKind, node: &'a AstNode<'a>) {
+        let lines = self.lines(node);
+        self.builder.at_lines(lines.start..lines.start + 1);
         let token = self.builder.begin_alert(kind);
         for (index, child) in node.children().enumerate() {
             if index == 0 {
+                self.builder.at_lines(self.lines(child));
                 let mut inlines = self.builder.inline_builder();
                 for inline in child.children().skip(2) {
                     self.inline(inline, &mut inlines);
@@ -342,6 +364,8 @@ impl Walker<'_> {
         {
             prefix.text(" ");
             self.inlines(first, &mut prefix);
+            self.builder
+                .at_lines(self.lines(node).start..self.lines(first).end);
             children.next();
         }
         self.builder.paragraph(prefix);

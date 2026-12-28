@@ -23,5 +23,7 @@ pub fn load(bytes: &[u8]) -> Document {
     if let Some(notice) = notice {
         builder.notice(notice);
     }
-    parse::parse(&text, builder)
+    let mut doc = parse::parse(&text, builder);
+    doc.source = text.into_owned();
+    doc
 }

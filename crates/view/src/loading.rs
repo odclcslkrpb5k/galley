@@ -27,6 +27,8 @@ pub struct Loaded {
     pub code: HashMap<CodeBlockId, crate::highlight::CodeSource>,
     /// Every code block's text, for copying.
     pub code_texts: Vec<String>,
+    /// For keeping the place when the file changes.
+    pub lines: crate::keeping::Lines,
 }
 
 /// An empty document: for a window that has no file yet.
@@ -39,6 +41,7 @@ pub fn nothing() -> Loaded {
         images: Vec::new(),
         code: HashMap::new(),
         code_texts: Vec::new(),
+        lines: crate::keeping::Lines::default(),
     }
 }
 
@@ -62,5 +65,6 @@ pub fn load(path: &Path) -> Result<Loaded, LoadError> {
         images,
         code,
         code_texts,
+        lines: crate::keeping::Lines::of(&doc),
     })
 }

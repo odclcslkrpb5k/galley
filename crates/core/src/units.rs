@@ -33,6 +33,10 @@ index_type!(
     LineNo
 );
 index_type!(
+    /// A line of the Markdown file, counted from 0.
+    SourceLine
+);
+index_type!(
     /// A row of a table body, counted from 0.
     RowNo
 );

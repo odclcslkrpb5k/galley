@@ -14,6 +14,10 @@ mod properties {
         check_contexts(doc)?;
         for (id, leaf) in doc.leaves_with_ids() {
             let at = |what: &str| format!("leaf {}: {what}", id.index());
+            let lines = leaf.lines().start.index()..leaf.lines().end.index();
+            if lines.is_empty() || lines.end > doc.source().lines().count().max(1) {
+                return Err(at("source lines"));
+            }
             if let Some(context) = leaf.context() {
                 let context = doc.context(context).ok_or_else(|| at("context id"))?;
                 if context

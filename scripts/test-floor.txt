@@ -2,9 +2,9 @@
 galley::bin/galley 34
 galley-core 67
 galley-core::corpus 1
-galley-core::gfm 28
+galley-core::gfm 31
 galley-core::properties 3
 galley-core::scaling 3
 galley-core::spec 1
-galley-view 156
+galley-view 163
 galley-next::bin/galley-next 27

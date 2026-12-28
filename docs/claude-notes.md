@@ -502,3 +502,8 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
   process for each file, the next one started ahead; a small program that fetches remote images after a yes, which counts until the file is closed
   and for the addresses asked about; a forme only for a file that is opened, and only once it is confined. paranoid-ui takes the document over.
   Ours to do: source lines in the model, now; the page as a crate and a forme, once the contract is there. Nothing is built.
+- 2026-12-27: Each leaf knows its **source lines**, and `Document::source` keeps the text (groundwork for the edit mode). `galley-next` uses
+  them to keep the place when the file changes (`galley_view::keeping`): it kept the leaf's number before, so a paragraph added above moved the
+  page. The lines before the first change and after the last one are the same; in between, the nearest line that is there once before and once
+  after tells how far the text moved. Leaves of one HTML block share its lines, as the HTML reader gives no positions. The GTK
+  version still goes by the number.

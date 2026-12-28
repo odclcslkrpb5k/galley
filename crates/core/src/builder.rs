@@ -11,6 +11,7 @@
 //! is O(1) however deep the stack, and a closing tag with no opener is rejected in O(1).
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::html::{HtmlToken, tokens};
 use crate::link::{Use, classify};
@@ -21,7 +22,7 @@ use crate::model::{
 };
 use crate::units::{
     AnchorId, ByteOffset, CodeBlockId, ContextId, DetailsId, FootnoteId, ImageId, LeafId, LineNo,
-    LinkId, RowNo, TableId,
+    LinkId, RowNo, SourceLine, TableId,
 };
 
 /// Turns heading text into a GitHub anchor slug, unique within the document.
@@ -57,6 +58,8 @@ pub(crate) struct ContainerToken(usize);
 
 pub(crate) struct Builder {
     doc: Document,
+    /// The source lines of the block being read, for the leaves made of it.
+    lines: Range<usize>,
     /// Open containers, innermost last.
     open: Vec<ContextId>,
     /// Open containers from `started..` have no leaf yet; the next leaf is their first.
@@ -73,6 +76,8 @@ pub(crate) struct Builder {
     /// An open `<summary>`: everything until `</summary>` (HTML text, Markdown paragraphs,
     /// headings) is its one line.
     summary: Option<(DetailsId, InlineBuilder)>,
+    /// The source line the open `<summary>` starts at.
+    summary_from: usize,
     /// A `<details>` with no summary and no leaf yet. If anything else comes first, it gets the
     /// summary a browser gives it: "Details".
     untitled: Option<DetailsId>,
@@ -112,6 +117,7 @@ impl Builder {
     pub(crate) fn new(slugger: Slugger) -> Self {
         Self {
             doc: Document::default(),
+            lines: 0..1,
             open: Vec::new(),
             started: 0,
             deferred: Vec::new(),
@@ -119,6 +125,7 @@ impl Builder {
             pending: None,
             pre: None,
             summary: None,
+            summary_from: 0,
             untitled: None,
             pending_anchors: Vec::new(),
             image_aligns: Vec::new(),
@@ -126,6 +133,11 @@ impl Builder {
             next_details: 0,
             slugger,
         }
+    }
+
+    /// Says which lines of the source the blocks that follow are from.
+    pub(crate) fn at_lines(&mut self, lines: Range<usize>) {
+        self.lines = lines;
     }
 
     pub(crate) fn notice(&mut self, notice: Notice) {
@@ -241,8 +253,9 @@ impl Builder {
 
     /// A code block, split into leaves of at most `CODE_CHUNK_LINES` lines and (unless one line
     /// is longer) `LEAF_TEXT_BYTES` bytes. `text` is the block's literal: each line ends in a
-    /// newline, so "" has no lines and "\n" has one empty line.
-    pub(crate) fn code_block(&mut self, info: &str, text: &str) {
+    /// newline, so "" has no lines and "\n" has one empty line. `first` is the source line of its
+    /// first line, if each of its lines is one of the source.
+    pub(crate) fn code_block(&mut self, info: &str, text: &str, first: Option<usize>) {
         self.flush_pending();
         let body = text.strip_suffix('\n').unwrap_or(text);
         let mut line_starts = Vec::new();
@@ -260,17 +273,20 @@ impl Builder {
             text: body.to_owned(),
             line_starts,
         });
-        for (start, end) in chunks {
-            self.push_leaf(LeafKind::Code {
+        let last = chunks.len().saturating_sub(1);
+        for (index, (start, end)) in chunks.into_iter().enumerate() {
+            let kind = LeafKind::Code {
                 block,
                 lines: LineNo::new(start)..LineNo::new(end),
-            });
+            };
+            let lines = self.lines_of_chunk(first, start..end, index == 0, index == last);
+            self.push_leaf_at(kind, None, lines);
         }
     }
 
     /// A table, split into leaves of at most `TABLE_CHUNK_ROWS` body rows; the first carries
-    /// the header.
-    pub(crate) fn table(&mut self, table: Table) {
+    /// the header. `first` is the source line of its first body row, if each row is a line of the source.
+    pub(crate) fn table(&mut self, table: Table, first: Option<usize>) {
         self.flush_pending();
         let rows = table.rows.len();
         let id = TableId::new(self.doc.tables.len());
@@ -278,12 +294,40 @@ impl Builder {
         let count = rows.div_ceil(TABLE_CHUNK_ROWS).max(1);
         for chunk in 0..count {
             let start = chunk * TABLE_CHUNK_ROWS;
-            self.push_leaf(LeafKind::TableRows {
+            let end = (start + TABLE_CHUNK_ROWS).min(rows);
+            let kind = LeafKind::TableRows {
                 table: id,
-                rows: RowNo::new(start)..RowNo::new((start + TABLE_CHUNK_ROWS).min(rows)),
+                rows: RowNo::new(start)..RowNo::new(end),
                 with_header: chunk == 0,
-            });
+            };
+            let lines = self.lines_of_chunk(first, start..end, chunk == 0, chunk + 1 == count);
+            self.push_leaf_at(kind, None, lines);
         }
+    }
+
+    /// The source lines of a part of the block being read, whose first line or row is at `first`. The
+    /// first part has what comes before it as well (a fence, a header), and the last one what follows.
+    fn lines_of_chunk(
+        &self,
+        first: Option<usize>,
+        part: Range<usize>,
+        is_first: bool,
+        is_last: bool,
+    ) -> Range<usize> {
+        let whole = self.lines.clone();
+        let Some(first) = first else {
+            return whole;
+        };
+        // Never empty, and never outside the block, whatever the parser said of it.
+        let last = whole.end.saturating_sub(1).max(whole.start);
+        let start = if is_first {
+            whole.start
+        } else {
+            first + part.start
+        };
+        let start = start.clamp(whole.start, last);
+        let end = if is_last { whole.end } else { first + part.end };
+        start..end.clamp(start + 1, last + 1)
     }
 
     /// YAML front matter (`body` without its `---` lines): a table of keys and values, as GitHub
@@ -296,7 +340,7 @@ impl Builder {
             } else {
                 format!("{body}\n")
             };
-            self.code_block("yaml", &literal);
+            self.code_block("yaml", &literal, None);
             return;
         };
         let cell = |text: &str, style: Style| {
@@ -306,14 +350,17 @@ impl Builder {
             inlines.end_style(token);
             inlines.finish()
         };
-        self.table(Table {
-            alignments: vec![Align::Start, Align::Start],
-            header: Vec::new(),
-            rows: rows
-                .iter()
-                .map(|(key, value)| vec![cell(key, Style::STRONG), cell(value, Style::PLAIN)])
-                .collect(),
-        });
+        self.table(
+            Table {
+                alignments: vec![Align::Start, Align::Start],
+                header: Vec::new(),
+                rows: rows
+                    .iter()
+                    .map(|(key, value)| vec![cell(key, Style::STRONG), cell(value, Style::PLAIN)])
+                    .collect(),
+            },
+            None,
+        );
     }
 
     /// Ends inline content: closes HTML tags opened inside it and returns the text.
@@ -614,7 +661,7 @@ impl Builder {
             if !literal.is_empty() {
                 literal.push('\n');
             }
-            self.code_block("", &literal);
+            self.code_block("", &literal, None);
         }
     }
 
@@ -625,6 +672,7 @@ impl Builder {
                 self.untitled = None;
             }
             self.summary = Some((details, self.inline_builder()));
+            self.summary_from = self.lines.start;
         }
     }
 
@@ -645,7 +693,8 @@ impl Builder {
         if let Some((details, inlines)) = self.summary.take() {
             let mut inlines = inlines.finish();
             trim_end(&mut inlines);
-            self.push_leaf(LeafKind::DetailsSummary { details, inlines });
+            let lines = self.lines_since(self.summary_from);
+            self.push_leaf_at(LeafKind::DetailsSummary { details, inlines }, None, lines);
         }
     }
 
@@ -794,7 +843,10 @@ impl Builder {
             return;
         }
         self.flush_pending();
-        self.html_table = Some(HtmlTable::default());
+        self.html_table = Some(HtmlTable {
+            from: self.lines.start,
+            ..HtmlTable::default()
+        });
     }
 
     /// `</table>`: ends a nested table, or the table; with no table open, ends the text before
@@ -913,7 +965,7 @@ impl Builder {
             table.nested = 0;
         }
         self.end_html_table_row();
-        let Some(HtmlTable { mut rows, .. }) = self.html_table.take() else {
+        let Some(HtmlTable { from, mut rows, .. }) = self.html_table.take() else {
             return;
         };
         let columns = rows.iter().map(|row| row.cells.len()).max().unwrap_or(0);
@@ -939,11 +991,20 @@ impl Builder {
         } else {
             Vec::new()
         };
-        self.table(Table {
+        let table = Table {
             alignments,
             header,
             rows: rows.into_iter().map(|row| pad(row.cells)).collect(),
-        });
+        };
+        let whole = self.lines_since(from);
+        let block = std::mem::replace(&mut self.lines, whole);
+        self.table(table, None);
+        self.lines = block;
+    }
+
+    /// The source lines from an earlier one to the end of the block being read.
+    fn lines_since(&self, from: usize) -> Range<usize> {
+        from.min(self.lines.start)..self.lines.end
     }
 
     /// Whether text that would be a paragraph or heading belongs to something collecting it
@@ -987,7 +1048,7 @@ impl Builder {
     fn push_paragraph(&mut self, inlines: Inlines) {
         for part in split_inlines(inlines, LEAF_TEXT_BYTES) {
             let align = self.images_align(&part);
-            self.push_leaf_aligned(LeafKind::Paragraph(part), align);
+            self.push_leaf_at(LeafKind::Paragraph(part), align, self.lines.clone());
         }
     }
 
@@ -1014,11 +1075,16 @@ impl Builder {
     }
 
     fn push_leaf(&mut self, kind: LeafKind) -> LeafId {
-        self.push_leaf_aligned(kind, None)
+        self.push_leaf_at(kind, None, self.lines.clone())
     }
 
     /// Pushes a leaf, aligned as the HTML around it says unless `align` says otherwise.
-    fn push_leaf_aligned(&mut self, kind: LeafKind, align: Option<Align>) -> LeafId {
+    fn push_leaf_at(
+        &mut self,
+        kind: LeafKind,
+        align: Option<Align>,
+        lines: Range<usize>,
+    ) -> LeafId {
         // Raw anchors belong to this leaf, not to a table or summary pushed before it here.
         let anchors = std::mem::take(&mut self.pending_anchors);
         // A cell holds lines of text; anything else in it (a code block, a list) ends the table
@@ -1044,6 +1110,7 @@ impl Builder {
             kind,
             context: self.open.last().copied(),
             align: align.unwrap_or_else(|| self.html.align()),
+            lines: SourceLine::new(lines.start)..SourceLine::new(lines.end),
         });
         for slug in anchors {
             self.doc.anchors.push(Anchor { slug, leaf: id });
@@ -1059,6 +1126,8 @@ enum Void {
 
 #[derive(Default)]
 struct HtmlTable {
+    /// The source line it starts at.
+    from: usize,
     rows: Vec<HtmlRow>,
     row: Option<HtmlRow>,
     cell: Option<HtmlCell>,
@@ -1742,14 +1811,14 @@ mod tests {
             .map(|line| format!("line {line}\n"))
             .collect::<Vec<_>>()
             .concat();
-        builder.code_block("rust", &text);
-        builder.code_block("", "");
-        builder.code_block("", "\n");
+        builder.code_block("rust", &text, None);
+        builder.code_block("", "", None);
+        builder.code_block("", "\n", None);
         let wide = (0..10)
             .map(|_| format!("{}\n", "x".repeat(5000)))
             .collect::<Vec<_>>()
             .concat();
-        builder.code_block("", &wide);
+        builder.code_block("", &wide, None);
         let doc = builder.finish();
         let ranges: Vec<_> = doc
             .leaves
@@ -2162,7 +2231,7 @@ mod tests {
     fn html_tables_end_where_a_cell_cannot_hold_what_comes() {
         let mut builder = builder();
         builder.html_block("<table><caption>Caption</caption><tr><td>a");
-        builder.code_block("", "code\n");
+        builder.code_block("", "code\n", None);
         builder.html_block("</td><td>b</td></tr></table>");
         builder.html_block("<table></table>");
         builder.html_block("<td>loose</td>");
@@ -2363,11 +2432,14 @@ mod tests {
     #[test]
     fn tables_chunk_by_rows() {
         let mut builder = builder();
-        builder.table(Table {
-            alignments: vec![Align::Start],
-            header: vec![Inlines::default()],
-            rows: vec![vec![Inlines::default()]; 120],
-        });
+        builder.table(
+            Table {
+                alignments: vec![Align::Start],
+                header: vec![Inlines::default()],
+                rows: vec![vec![Inlines::default()]; 120],
+            },
+            None,
+        );
         let doc = builder.finish();
         let chunks: Vec<(usize, usize, bool)> = doc
             .leaves
@@ -2392,7 +2464,7 @@ mod tests {
     #[test]
     fn code_line_starts_are_exact() {
         let mut builder = builder();
-        builder.code_block("", "ab\ncde\n\nf\n");
+        builder.code_block("", "ab\ncde\n\nf\n", None);
         let doc = builder.finish();
         let block = doc.code_blocks.first().expect("block");
         let starts: Vec<usize> = block.line_starts.iter().map(|at| at.index()).collect();
@@ -2622,7 +2694,7 @@ mod tests {
     #[test]
     fn one_line_longer_than_the_cap_is_one_chunk() {
         let mut builder = builder();
-        builder.code_block("", &format!("{}\n", "x".repeat(3 * LEAF_TEXT_BYTES)));
+        builder.code_block("", &format!("{}\n", "x".repeat(3 * LEAF_TEXT_BYTES)), None);
         let doc = builder.finish();
         let chunks: Vec<_> = doc
             .leaves

@@ -133,6 +133,8 @@ accessors, `load` the only constructor, so the invariants below cannot be broken
   lines and ≤ 16 KiB), `TableRows { table, rows, with_header }` (≤ 50 rows), `ThematicBreak`,
   `AlertTitle(kind)`, `DetailsSummary { details, inlines }`. Paragraphs over 16 KiB
   (`LEAF_TEXT_BYTES`) are split at a space into several leaves, so no leaf can stall layout.
+- **Source lines.** `Leaf::lines` are the lines of `Document::source` a leaf was made from: at least one, exact for each part
+  of long code and tables, the whole block's for HTML and the parts of a long paragraph. Footnotes' are not in order.
 - **Contexts.** Containers form a tree: `Context { container, parent, first_leaf }`, and each
   leaf points at its innermost context (`Leaf::context`). `Container` is `Quote`,
   `Alert(kind)`, `ListItem { marker, tight }`, `Footnote(id)`, `Details { id, open }`. A list

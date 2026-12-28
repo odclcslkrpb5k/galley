@@ -465,4 +465,53 @@ mod gfm {
         assert!(checked >= 300, "only {checked} GitHub heading ids found");
         assert!(differences.is_empty(), "{}", differences.join("\n"));
     }
+
+    /// Each leaf's source lines, counted from 0, the end not included.
+    fn lines(markdown: &str) -> Vec<(usize, usize)> {
+        let doc = doc(markdown);
+        let lines = doc.leaves().iter().map(Leaf::lines);
+        lines
+            .map(|lines| (lines.start.index(), lines.end.index()))
+            .collect()
+    }
+
+    #[test]
+    fn leaves_know_their_source_lines() {
+        assert_eq!(
+            lines("# One\n\ntwo\nlines\n\nSet\n===\n\n---\n"),
+            [(0, 1), (2, 4), (5, 7), (8, 9)]
+        );
+        // Lists, an item with nothing in it, quotes; an alert's title is its first line.
+        assert_eq!(
+            lines("- a\n-\n- b\n\n  c\n"),
+            [(0, 1), (1, 2), (2, 3), (4, 5)]
+        );
+        assert_eq!(lines("> a\n>\n> b\n"), [(0, 1), (2, 3)]);
+        assert_eq!(lines("x\n\n> [!NOTE]\n> a\n"), [(0, 1), (2, 3), (3, 4)]);
+        assert_eq!(lines(">[!TIP]\n>a\n>\n>b\n").first(), Some(&(0, 1)));
+        // Code with and without a fence, and a table.
+        assert_eq!(lines("```rust\na\n```\n\n    b\n    c\n"), [(0, 3), (4, 6)]);
+        assert_eq!(lines("| a |\n|---|\n| b |\n\nx\n"), [(0, 3), (4, 5)]);
+        // The front matter's lines count.
+        assert_eq!(lines("---\na: b\n---\n\nx\n").last(), Some(&(4, 5)));
+        // Line endings of any kind, and a footnote defined before its use.
+        assert_eq!(lines("a\r\n\r\nb\r\rc"), [(0, 1), (2, 3), (4, 5)]);
+        assert_eq!(lines("[^n]: note\n\ntext[^n]\n"), [(2, 3), (0, 1)]);
+    }
+
+    #[test]
+    fn long_code_and_tables_know_the_lines_of_each_part() {
+        let code = format!("x\n\n```\n{}```\n", "a\n".repeat(450));
+        assert_eq!(lines(&code), [(0, 1), (2, 203), (203, 403), (403, 454)]);
+        let table = format!("| a |\n|---|\n{}", "| b |\n".repeat(120));
+        assert_eq!(lines(&table), [(0, 52), (52, 102), (102, 122)]);
+    }
+
+    #[test]
+    fn html_over_several_blocks_has_the_lines_of_all() {
+        let table = "<table><tr><td>\n\na\n\n</td></tr></table>\n\nx\n";
+        assert_eq!(lines(table), [(0, 5), (6, 7)]);
+        let details = "<details>\n<summary>\n\na\n\n</summary>\n\nx\n\n</details>\n";
+        assert_eq!(lines(details), [(0, 6), (7, 8)]);
+    }
 }

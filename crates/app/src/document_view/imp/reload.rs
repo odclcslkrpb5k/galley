@@ -275,6 +275,8 @@ impl DocumentView {
             images,
             code,
             code_texts,
+            // Only galley-next keeps the place by them.
+            lines: _,
         } = loaded;
         // Taken first: a borrow inside the call below would last through it, and
         // `set_document` replaces these.

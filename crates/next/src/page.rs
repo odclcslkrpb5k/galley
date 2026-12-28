@@ -29,6 +29,7 @@ use galley_view::geometry::Metrics;
 use galley_view::highlighting::{HighlightCounts, Highlighting};
 use galley_view::image::ImageTable;
 use galley_view::images::{Gallery, ImageCounts, ImageState, PICTURE_BUDGET};
+use galley_view::keeping::{self, Lines};
 use galley_view::links::{self, Opening};
 use galley_view::loading::Loaded;
 use galley_view::navigation::{self, Action, History, WheelZoom};
@@ -245,6 +246,7 @@ pub(crate) struct Opened {
 /// again or another one takes nothing over but what `replace` names.
 struct Shown {
     document: Arc<Document>,
+    lines: Lines,
     anchors: HashMap<String, LeafId>,
     gallery: Gallery<Picture>,
     highlighting: Highlighting,
@@ -313,16 +315,25 @@ impl Making {
 }
 
 impl Shown {
+    fn for_keeping(&self) -> keeping::Shown<'_> {
+        keeping::Shown {
+            lines: &self.lines,
+            paints: &self.document.paints,
+        }
+    }
+
     fn new(mut loaded: Loaded, opened: &Opened, fonts: &Arc<OnceLock<Arc<DrawingFonts>>>) -> Self {
         let anchors = std::mem::take(&mut loaded.anchors);
         let open = std::mem::take(&mut loaded.details);
         let code_texts = std::mem::take(&mut loaded.code_texts);
+        let lines = std::mem::take(&mut loaded.lines);
         let (document, gallery, highlighting) = parts(loaded, opened, fonts);
         Self {
             tables: pieces(&document.paints),
             code_blocks: code_block_ranges(&document.paints),
             bytes: document.paints.iter().map(bytes_of).sum(),
             document: Arc::new(document),
+            lines,
             anchors,
             gallery,
             highlighting,
@@ -473,9 +484,9 @@ impl Page {
         let mut shown = Shown::new(loaded, &self.opened, &self.fonts);
         shown.gallery.adopt(&self.shown.gallery);
         shown.highlighting.adopt(&self.shown.highlighting);
+        let spot = here
+            .and_then(|place| keeping::kept(self.shown.for_keeping(), shown.for_keeping(), place));
         self.shown = shown;
-        let last = self.shown.document.paints.len().saturating_sub(1);
-        let spot = here.map(|(leaf, share)| (leaf.min(last), share));
         if let Some((leaf, _)) = spot {
             self.shown.place = (leaf, 0);
             self.open_around(leaf);

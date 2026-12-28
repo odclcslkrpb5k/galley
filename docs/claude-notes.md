@@ -494,3 +494,7 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
 - 2026-12-26: No names of the user's machines or work projects in this repository, which is public: `.githooks` refuses
   them in changes and messages, by the user's `agora guard` where it is installed (Engineer; user-approved). Those that
   were in these notes are reworded; older commits keep them.
+- 2026-12-27: **Chase**, showing one application's view (a *forme*) inside another, is proposed in [chase-plan.md](chase-plan.md):
+  Galley with the coming editor beside the page, and Galley's page in Quoin's tabs. The specification is paranoid-ui's. The user decided the
+  names, that Quoin asks before remote images load, that the editor saves on Ctrl+S with a recovery file, and that
+  the edit mode waits for the switch from GTK. Nothing is built.

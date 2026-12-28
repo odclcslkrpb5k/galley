@@ -60,26 +60,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "bytemuck"
-version = "1.25.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
-dependencies = [
- "bytemuck_derive",
-]
-
-[[package]]
-name = "bytemuck_derive"
-version = "1.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.8",
-]
-
-[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -298,21 +278,6 @@ name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
-
-[[package]]
-name = "foldhash"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
-
-[[package]]
-name = "font-types"
-version = "0.12.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
-dependencies = [
- "bytemuck",
-]
 
 [[package]]
 name = "futures-channel"
@@ -954,7 +919,7 @@ dependencies = [
 [[package]]
 name = "paranoid-font"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-unicode",
 ]
@@ -962,7 +927,7 @@ dependencies = [
 [[package]]
 name = "paranoid-gif"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-lzw",
  "paranoid-pixels",
@@ -971,12 +936,12 @@ dependencies = [
 [[package]]
 name = "paranoid-inflate"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "paranoid-jpeg"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-pixels",
 ]
@@ -984,17 +949,17 @@ dependencies = [
 [[package]]
 name = "paranoid-lzw"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "paranoid-pixels"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "paranoid-png"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-inflate",
  "paranoid-pixels",
@@ -1003,7 +968,7 @@ dependencies = [
 [[package]]
 name = "paranoid-svg"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-font",
  "paranoid-gif",
@@ -1020,7 +985,7 @@ dependencies = [
 [[package]]
 name = "paranoid-ui"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=a3d533285f8f9418c17ba67f8df9051fa6e7399a#a3d533285f8f9418c17ba67f8df9051fa6e7399a"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=5077ac728d8a82a78f5c973e15637ceb644529e9#5077ac728d8a82a78f5c973e15637ceb644529e9"
 dependencies = [
  "paranoid-dbus",
  "paranoid-ui-base",
@@ -1035,12 +1000,12 @@ dependencies = [
 [[package]]
 name = "paranoid-ui-base"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=a3d533285f8f9418c17ba67f8df9051fa6e7399a#a3d533285f8f9418c17ba67f8df9051fa6e7399a"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=5077ac728d8a82a78f5c973e15637ceb644529e9#5077ac728d8a82a78f5c973e15637ceb644529e9"
 
 [[package]]
 name = "paranoid-ui-image"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=a3d533285f8f9418c17ba67f8df9051fa6e7399a#a3d533285f8f9418c17ba67f8df9051fa6e7399a"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=5077ac728d8a82a78f5c973e15637ceb644529e9#5077ac728d8a82a78f5c973e15637ceb644529e9"
 dependencies = [
  "paranoid-gif",
  "paranoid-jpeg",
@@ -1053,11 +1018,12 @@ dependencies = [
 [[package]]
 name = "paranoid-ui-text"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=a3d533285f8f9418c17ba67f8df9051fa6e7399a#a3d533285f8f9418c17ba67f8df9051fa6e7399a"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=5077ac728d8a82a78f5c973e15637ceb644529e9#5077ac728d8a82a78f5c973e15637ceb644529e9"
 dependencies = [
+ "paranoid-font",
  "paranoid-ui-base",
  "paranoid-ui-image",
- "skrifa",
+ "paranoid-unicode",
  "unicode-linebreak",
  "unicode-segmentation",
 ]
@@ -1065,7 +1031,7 @@ dependencies = [
 [[package]]
 name = "paranoid-ui-x11"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=a3d533285f8f9418c17ba67f8df9051fa6e7399a#a3d533285f8f9418c17ba67f8df9051fa6e7399a"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=5077ac728d8a82a78f5c973e15637ceb644529e9#5077ac728d8a82a78f5c973e15637ceb644529e9"
 dependencies = [
  "paranoid-ui-base",
  "rustix",
@@ -1075,12 +1041,12 @@ dependencies = [
 [[package]]
 name = "paranoid-unicode"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "paranoid-vector"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-unicode",
 ]
@@ -1088,7 +1054,7 @@ dependencies = [
 [[package]]
 name = "paranoid-webp"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 dependencies = [
  "paranoid-pixels",
 ]
@@ -1096,7 +1062,7 @@ dependencies = [
 [[package]]
 name = "paranoid-xml"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "percent-encoding"
@@ -1282,20 +1248,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "513962919efc330f829edb2535844d1b912b0fbe2ca165d613e4e8788bb05a5a"
 dependencies = [
  "rand_core",
-]
-
-[[package]]
-name = "read-fonts"
-version = "0.47.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
-dependencies = [
- "bytemuck",
- "foldhash",
- "font-types",
- "once_cell",
- "smallvec",
- "yoke",
 ]
 
 [[package]]
@@ -1576,19 +1528,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
-name = "skrifa"
-version = "0.50.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
-dependencies = [
- "bytemuck",
- "once_cell",
- "read-fonts",
- "smallvec",
- "yoke",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1599,12 +1538,6 @@ name = "smallvec"
 version = "1.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b3dc8af474f516a851ff4bd12db780f948b9250ad37211e4eec0bccea54e01b"
-
-[[package]]
-name = "stable_deref_trait"
-version = "1.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "subtle"
@@ -1632,17 +1565,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "synstructure"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.8",
 ]
 
 [[package]]
@@ -2041,29 +1963,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
-name = "yoke"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3"
-dependencies = [
- "stable_deref_trait",
- "yoke-derive",
- "zerofrom",
-]
-
-[[package]]
-name = "yoke-derive"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.8",
- "synstructure",
-]
-
-[[package]]
 name = "zerocopy"
 version = "0.8.62"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2081,27 +1980,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "zerofrom"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272"
-dependencies = [
- "zerofrom-derive",
-]
-
-[[package]]
-name = "zerofrom-derive"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.8",
- "synstructure",
 ]
 
 [[package]]

@@ -25,7 +25,7 @@ The Galley binary is MIT (LICENSE) and is built with the crates and syntax gramm
 | fancy-regex | 0.16.2 | MIT |
 | fearless_simd | 1.1.0 | Apache-2.0 OR MIT |
 | fearless_simd_macros | 0.1.0 | Apache-2.0 OR MIT |
-| field-offset | 0.3.6 | MIT OR Apache-2.0 |
+| field-offset | 0.3.8 | MIT OR Apache-2.0 |
 | finl_unicode | 1.5.0 | (MIT OR Apache-2.0) AND Unicode-DFS-2016 |
 | flate2 | 1.1.10 | MIT OR Apache-2.0 |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
@@ -1805,7 +1805,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### fearless_simd 1.1.0 (LICENSE-APACHE), fearless_simd_macros 0.1.0 (LICENSE-APACHE), field-offset 0.3.6 (LICENSE-APACHE), miniz_oxide 0.9.1 (LICENSE-APACHE.md), pin-project-lite 0.2.19 (LICENSE-APACHE)
+### fearless_simd 1.1.0 (LICENSE-APACHE), fearless_simd_macros 0.1.0 (LICENSE-APACHE), field-offset 0.3.8 (LICENSE-APACHE), miniz_oxide 0.9.1 (LICENSE-APACHE.md), pin-project-lite 0.2.19 (LICENSE-APACHE)
 
 ```text
 Apache License
@@ -2046,7 +2046,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### field-offset 0.3.6 (LICENSE-MIT)
+### field-offset 0.3.8 (LICENSE-MIT)
 
 ```text
 MIT License

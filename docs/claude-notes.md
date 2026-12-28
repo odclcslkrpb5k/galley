@@ -494,8 +494,11 @@ Not repeated here, so there is one source each (an earlier copy here drifted fro
 - 2026-12-26: No names of the user's machines or work projects in this repository, which is public: `.githooks` refuses
   them in changes and messages, by the user's `agora guard` where it is installed (Engineer; user-approved). Those that
   were in these notes are reworded; older commits keep them.
-- 2026-12-27: **Chase**, showing one application's view (a *forme*) inside another, is proposed in [chase-plan.md](chase-plan.md):
+- 2026-12-27: **Chase**, showing one application's view (a *forme*) inside another, is planned in [chase-plan.md](chase-plan.md):
   Galley's page in Quoin's tabs, and then whatever is installed. The specification is paranoid-ui's. After its review a forme is always a
   process, and the editor beside Galley's page is a plain widget that needs no Chase. The user decided the names, that Quoin asks before
   remote images load, that saving is by Ctrl+S with a recovery file, in a crate in paranoid-ui's repository, and that
-  the edit mode waits for the switch from GTK. Nothing is built.
+  the edit mode waits for the switch from GTK. The third draft, with the reviews of all five other sessions, is approved (user, same day): a new
+  process for each file, the next one started ahead; a small program that fetches remote images after a yes, which counts until the file is closed
+  and for the addresses asked about; a forme only for a file that is opened, and only once it is confined. paranoid-ui takes the document over.
+  Ours to do: source lines in the model, now; the page as a crate and a forme, once the contract is there. Nothing is built.

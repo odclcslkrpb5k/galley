@@ -823,6 +823,7 @@ fn opened(args: &Args, path: Option<PathBuf>, colors: Colors) -> Opened {
         colors,
         zoom: args.zoom,
         bare: args.probe.check_heights,
+        alone: false,
         color_all: args.probe.wait_highlights,
     }
 }

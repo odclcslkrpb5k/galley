@@ -14,5 +14,5 @@ mod typeset;
 
 pub use colors::Colors;
 pub use news::{News, Tell};
-pub use page::{AllLaid, COPY_SELECTED, Counts, Opened, Page, REFRESH, action};
+pub use page::{AllLaid, COPY_SELECTED, Counts, Opened, Page, REFRESH, Work, action};
 pub use pictures::{Made, drawing};

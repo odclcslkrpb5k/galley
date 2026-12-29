@@ -8,5 +8,5 @@ galley-core::scaling 3
 galley-core::spec 1
 galley-view 164
 galley-page 13
-galley-page::layout 2
+galley-page::layout 3
 galley-next::bin/galley-next 14

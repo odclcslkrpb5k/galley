@@ -26,7 +26,7 @@ use galley_core::model::anchor_name;
 use galley_core::units::{CodeBlockId, DetailsId, ImageId, LeafId, TableId};
 use galley_view::copying::code_block_ranges;
 use galley_view::geometry::Metrics;
-use galley_view::highlighting::{HighlightCounts, Highlighting};
+use galley_view::highlighting::{HighlightCounts, Highlighting, Step};
 use galley_view::image::ImageTable;
 use galley_view::images::{Gallery, ImageCounts, ImageState, PICTURE_BUDGET};
 use galley_view::keeping::{self, Lines};
@@ -99,6 +99,13 @@ struct Document {
     images: Arc<ImageTable>,
 }
 
+/// What the height does not depend on: closed details are measured open, and colours have no size.
+const FOR_HEIGHT: Now<'_> = Now {
+    open: true,
+    tokens: Vec::new(),
+    failed: &|_| false,
+};
+
 impl Document {
     fn lay(
         &self,
@@ -130,16 +137,11 @@ impl Document {
             let mut typesetter = Typesetter::new(typefaces.clone());
             let mut columns = ColumnWidths::new();
             let mut typeset = |text: &_, room| typesetter.lay_out(text, room);
-            let now = Now {
-                open: true,
-                tokens: Vec::new(),
-                failed: &|_| false,
-            };
             paints
                 .iter()
                 .take_while(|_| is_wanted())
                 .map(|paint| {
-                    self.lay(paint, look, &now, &mut columns, &mut typeset)
+                    self.lay(paint, look, &FOR_HEIGHT, &mut columns, &mut typeset)
                         .height
                 })
                 .collect()
@@ -156,6 +158,26 @@ impl Document {
                 .collect()
         })
     }
+}
+
+/// Every leaf's height, by the page itself: how far it has come.
+struct Rest {
+    look: Look,
+    /// The version of the image sizes that it began with.
+    images: u64,
+    typesetter: Typesetter,
+    columns: ColumnWidths,
+    /// Of the leaves so far.
+    heights: Vec<i64>,
+}
+
+/// What `Page::work` has just done. The kinds cost very different amounts of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    /// Laid out a leaf with so many bytes of text.
+    Leaf(usize),
+    /// Did a step of colouring code.
+    Code(Step),
 }
 
 /// What a layout depends on besides the leaf.
@@ -229,6 +251,10 @@ type Spot = Option<(usize, f64)>;
 
 /// What is shown, how, and from where: what the program is told to do.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent choices, not one state"
+)]
 pub struct Opened {
     /// None: the welcome.
     pub path: Option<PathBuf>,
@@ -240,6 +266,8 @@ pub struct Opened {
     pub bare: bool,
     /// Colour all code at once: `--wait-highlights`.
     pub color_all: bool,
+    /// Start no thread and ask for no time: what takes long is done in `Page::work`. Images are boxes.
+    pub alone: bool,
 }
 
 /// Everything that belongs to the document shown. It is made whole from what was loaded: a file read
@@ -268,6 +296,8 @@ struct Shown {
     heights: Vec<i64>,
     /// Whether every height is exact.
     exact: bool,
+    /// Finding them out, if the page does that itself.
+    rest: Option<Rest>,
     /// Leaves whose image has arrived, to lay out again.
     dirty: BTreeSet<usize>,
     tops: Tops,
@@ -343,6 +373,7 @@ impl Shown {
             near: BTreeMap::new(),
             heights: Vec::new(),
             exact: false,
+            rest: None,
             dirty: BTreeSet::new(),
             tops: Tops::new(std::iter::empty()),
             columns: ColumnWidths::new(),
@@ -416,7 +447,10 @@ fn parts(
             decode(bytes, fonts)
         }),
     );
-    let highlighting = Highlighting::new(loaded.code, &loaded.paints, !opened.bare);
+    let mut highlighting = Highlighting::new(loaded.code, &loaded.paints, !opened.bare);
+    if opened.alone {
+        highlighting = highlighting.without_thread();
+    }
     let document = Document {
         paints: loaded.paints,
         images: Arc::clone(gallery.table()),
@@ -713,6 +747,7 @@ impl Page {
         self.next_epoch();
         self.look = Some(look);
         self.shown.exact = false;
+        self.shown.rest = None;
         self.shown.columns.clear();
         self.shown.near.clear();
         self.shown.dirty.clear();
@@ -769,8 +804,18 @@ impl Page {
         self.epoch.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    /// Has threads lay out every leaf, and the result sent to `update`.
+    /// Has threads lay out every leaf, and the result sent to `update`; or leaves it to `work`.
     fn lay_rest(&mut self, look: Look, typefaces: Typefaces) {
+        if self.opened.alone {
+            self.shown.rest = Some(Rest {
+                look,
+                images: self.shown.document.images.version(),
+                typesetter: Typesetter::new(typefaces),
+                columns: ColumnWidths::new(),
+                heights: Vec::new(),
+            });
+            return;
+        }
         let epoch = self.next_epoch();
         let (document, tell) = (Arc::clone(&self.shown.document), Arc::clone(&self.tell));
         let (newest, images) = (Arc::clone(&self.epoch), document.images.version());
@@ -790,6 +835,57 @@ impl Page {
                 took,
             }));
         }));
+    }
+
+    /// Whether `work` has something to do.
+    #[must_use]
+    pub fn has_work(&self) -> bool {
+        self.shown.highlighting.has_work() || self.shown.rest.is_some()
+    }
+
+    /// For a page that is `alone`: does what threads do for another one, telling `go_on` of each step
+    /// it has done, until that says no or nothing is left. The colours come first: they are of what
+    /// is in sight, where the heights are known already.
+    pub fn work(&mut self, go_on: &mut dyn FnMut(Work) -> bool) -> Response<News> {
+        let mut goes_on = true;
+        let found = self.shown.highlighting.work(&mut |step| {
+            goes_on = go_on(Work::Code(step));
+            goes_on
+        });
+        let mut colored = false;
+        for leaf in found {
+            colored |= self.shown.near.remove(&leaf).is_some();
+        }
+        let mut response = Response::none();
+        if colored {
+            response = response.layout();
+        }
+        while goes_on && let Some(rest) = &mut self.shown.rest {
+            let Some(paint) = self.shown.document.paints.get(rest.heights.len()) else {
+                break;
+            };
+            let laid = self.shown.document.lay(
+                paint,
+                rest.look,
+                &FOR_HEIGHT,
+                &mut rest.columns,
+                &mut |text, room| rest.typesetter.lay_out(text, room),
+            );
+            rest.heights.push(laid.height);
+            goes_on = go_on(Work::Leaf(bytes_of(paint)));
+        }
+        let all = self.shown.document.paints.len();
+        let Some(rest) = self.shown.rest.take_if(|rest| rest.heights.len() == all) else {
+            return response;
+        };
+        let laid = AllLaid {
+            epoch: self.epoch.load(Ordering::Relaxed),
+            images: rest.images,
+            heights: Arc::new(rest.heights),
+            took: Duration::ZERO,
+        };
+        // It asks for a layout, as the colours do.
+        self.take(&laid)
     }
 
     /// Takes what the threads made.
@@ -874,6 +970,10 @@ impl Page {
 
     /// Asks for the images in sight, and forgets those far away if there are too many.
     fn load_images(&mut self) -> Response<News> {
+        // Both loading them and making them another size are for threads yet.
+        if self.opened.alone {
+            return Response::none();
+        }
         let sight = self.in_sight();
         for leaf in &sight {
             if let Some(paint) = self.shown.document.paints.get(*leaf) {
@@ -944,7 +1044,10 @@ impl Page {
     }
 
     fn collect_soon(&mut self, response: Response<News>) -> Response<News> {
-        if self.collecting || !(self.shown.gallery.busy() || self.shown.highlighting.busy()) {
+        if self.opened.alone
+            || self.collecting
+            || !(self.shown.gallery.busy() || self.shown.highlighting.busy())
+        {
             return response;
         }
         self.collecting = true;

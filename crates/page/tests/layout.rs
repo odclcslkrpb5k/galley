@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use galley_page::{Colors, News, Opened, Page};
+use galley_page::{Colors, News, Opened, Page, Work};
 use galley_view::loading::loaded;
 use paranoid_ui::{Fonts, Id, Size, TextSize, Ui};
 
@@ -36,6 +36,10 @@ struct Shown {
 
 impl Shown {
     fn new(text: &[u8]) -> Self {
+        Self::with(text, false)
+    }
+
+    fn with(text: &[u8], alone: bool) -> Self {
         let fonts = Fonts::system("DejaVu Sans", TextSize::pixels(13)).expect("fonts");
         let mut ui = Ui::new(fonts).expect("a ui");
         let (tell, news) = channel();
@@ -47,7 +51,8 @@ impl Shown {
             colors: Colors::new(false),
             zoom: 1.0,
             bare: false,
-            color_all: false,
+            color_all: true,
+            alone,
         };
         let page = Page::new(
             loaded(text),
@@ -131,5 +136,65 @@ fn a_window_of_another_size_has_the_page_laid_out_for_it() {
             shown.begin(is_done);
             assert_eq!(shown.height(wide), fresh, "{length} paragraphs, {is_done}");
         }
+    }
+}
+
+/// Code, tables and closed details among the text.
+fn mixed(parts: usize) -> Vec<u8> {
+    let mut mixed = Vec::new();
+    for number in 0..parts {
+        mixed.extend(text(3));
+        let part = format!(
+            "```rust\nfn f{number}() -> u8 {{ 1 }}\n// Done.\n```\n\n\
+             | a | b |\n|---|---|\n| {number} | some words in a cell |\n\n\
+             <details><summary>More</summary>\n\nHidden {number}.\n\n</details>\n\n"
+        );
+        mixed.extend(part.into_bytes());
+    }
+    mixed
+}
+
+#[test]
+fn alone_it_comes_to_the_same_a_step_at_a_time() {
+    let text = mixed(40);
+    let mut threaded = Shown::new(&text);
+    let height = threaded.height(SIZE);
+    for steps in [1, 7, usize::MAX] {
+        let mut shown = Shown::with(&text, true);
+        shown.ui.layout(SIZE);
+        shown
+            .ui
+            .update_view(shown.page, Page::after_frame)
+            .expect("the page is there");
+        let (mut slices, mut leaves, mut code) = (0, 0, 0);
+        while shown.page().has_work() {
+            slices += 1;
+            assert!(slices < 10_000, "it never ends");
+            let mut left = steps;
+            let mut go_on = |work| {
+                match work {
+                    Work::Leaf(_) => leaves += 1,
+                    Work::Code(_) => code += 1,
+                }
+                assert!(left > 0, "it went on when told not to");
+                left -= 1;
+                left > 0
+            };
+            shown
+                .ui
+                .update_view(shown.page, |page| page.work(&mut go_on))
+                .expect("the page is there");
+            shown.ui.layout(SIZE);
+        }
+        assert!(shown.page().is_complete());
+        assert_eq!(shown.page().height(), height, "{steps} steps at a time");
+        assert_eq!(leaves, shown.page().counts().leaves);
+        assert_eq!(shown.page().counts().mismatches, 0);
+        // The grammars, and two lines in each of the forty blocks.
+        assert_eq!((code, shown.page().highlights().highlighted), (81, 40));
+        assert!(
+            shown.news.try_recv().is_err(),
+            "a thread had something to say"
+        );
     }
 }

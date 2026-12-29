@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use galley_page::{Colors, News, Opened, Page, Work};
+use galley_view::image::ImageSource;
 use galley_view::loading::loaded;
-use paranoid_ui::{Fonts, Id, Size, TextSize, Ui};
+use paranoid_ui::{Fonts, Id, Response, Size, TextSize, Ui};
 
 const SIZE: Size = Size::new(600, 400);
 /// Far more than threads need to lay these documents out, on a busy machine too.
@@ -47,7 +48,7 @@ impl Shown {
         let opened = Opened {
             path: Some("/nonexistent/a.md".into()),
             anchor: None,
-            offline: true,
+            offline: !alone,
             colors: Colors::new(false),
             zoom: 1.0,
             bare: false,
@@ -175,6 +176,7 @@ fn alone_it_comes_to_the_same_a_step_at_a_time() {
                 match work {
                     Work::Leaf(_) => leaves += 1,
                     Work::Code(_) => code += 1,
+                    Work::Image(_) | Work::Picture(_) => {}
                 }
                 assert!(left > 0, "it went on when told not to");
                 left -= 1;
@@ -197,4 +199,56 @@ fn alone_it_comes_to_the_same_a_step_at_a_time() {
             "a thread had something to say"
         );
     }
+}
+
+#[test]
+fn alone_it_asks_for_images_and_draws_them() {
+    const DOT: &[u8] = include_bytes!("data/dot.png");
+    let text = "![a](dot.png)\n\n<img src=\"dot.png\" width=\"50\">\n\n![b](https://x.org/b.png)\n";
+    let mut shown = Shown::with(text.as_bytes(), true);
+    shown.ui.layout(SIZE);
+    let (mut asked, mut pixels) = (Vec::new(), 0);
+    for _ in 0..4 {
+        // What a host does: a picture is painted, then its answers are given, then there is time to work.
+        shown
+            .ui
+            .update_view(shown.page, Page::after_frame)
+            .expect("the page is there");
+        for news in shown.ui.take_messages() {
+            let News::WantImage(image, source) = news else {
+                panic!("something else: {news:?}");
+            };
+            let file = matches!(&source, ImageSource::Path(_)).then(|| DOT.to_vec());
+            asked.push(source);
+            shown
+                .ui
+                .update_view(shown.page, |page| {
+                    page.take_image(image, file);
+                    Response::none()
+                })
+                .expect("the page is there");
+        }
+        let mut go_on = |work| {
+            if let Work::Picture(made) = work {
+                pixels += made;
+            }
+            false
+        };
+        while shown.page().has_work() {
+            shown
+                .ui
+                .update_view(shown.page, |page| page.work(&mut go_on))
+                .expect("the page is there");
+        }
+        shown.ui.layout(SIZE);
+    }
+    let url = ImageSource::Url("https://x.org/b.png".to_owned());
+    assert_eq!(asked, [ImageSource::Path("dot.png".to_owned()), url]);
+    let counts = shown.page().images();
+    assert_eq!((counts.loaded, counts.failed, counts.loading), (2, 1, 0));
+    assert!(pixels >= 50, "the wide one was made in its size: {pixels}");
+    assert!(
+        shown.news.try_recv().is_err(),
+        "a thread had something to say"
+    );
 }

@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use galley_core::units::ImageId;
 use galley_view::copying::Choice;
+use galley_view::image::ImageSource;
 
 use crate::page::AllLaid;
 use crate::pictures::Made;
@@ -37,6 +39,8 @@ pub enum News {
     Told(String),
     /// The page shows this notice now.
     Noticed(String),
+    /// A page that is `alone` needs an image's file: for `Page::take_image`.
+    WantImage(ImageId, ImageSource),
     /// A menu was asked for; it can copy these.
     Menu(Vec<Choice>),
     Copy(String),

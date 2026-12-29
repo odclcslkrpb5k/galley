@@ -51,7 +51,8 @@ pub enum ImageState<P> {
     /// Wanted; sent to the threads after this frame.
     Wanted,
     Loading {
-        since: Instant,
+        /// `None` without a clock: whoever was asked (`ask`) answers in the end.
+        since: Option<Instant>,
     },
     Ready(P),
     Failed(ImageError),
@@ -191,6 +192,42 @@ impl<P: Picture> Gallery<P> {
 
     /// Sends the wanted images to the threads: each source once.
     pub fn dispatch(&mut self, now: Instant) {
+        for (_, fetch) in self.begin(Some(now)) {
+            self.fetcher.request(fetch);
+        }
+    }
+
+    /// Without threads: the wanted images, each source once, for the caller to get. It answers with
+    /// `answer`, for the image named here.
+    pub fn ask(&mut self) -> Vec<(ImageId, ImageSource)> {
+        let wanted = self.begin(None).into_iter();
+        wanted
+            .map(|(image, fetch)| match fetch {
+                Fetch::Url(url) => (image, ImageSource::Url(url)),
+                Fetch::File { path, .. } => (image, ImageSource::Path(path)),
+            })
+            .collect()
+    }
+
+    /// Takes the file of an image that `ask` named, or that there is none, and decodes it here.
+    /// Returns the images whose state changed: none for one that is not waited for.
+    pub fn answer(&mut self, image: ImageId, bytes: Option<&[u8]>) -> Vec<ImageId> {
+        let Ok(fetch) = self.source(image) else {
+            return Vec::new();
+        };
+        if !self.sharing.contains_key(&fetch) {
+            return Vec::new();
+        }
+        let result = match bytes {
+            Some(bytes) => (self.fetcher.decode)(bytes),
+            None => Err(ImageError::FetchFailed),
+        };
+        self.settle(&fetch, &result)
+    }
+
+    /// Notes the wanted images as loading, and returns each source once.
+    fn begin(&mut self, since: Option<Instant>) -> Vec<(ImageId, Fetch)> {
+        let mut sources = Vec::new();
         let wanted: Vec<ImageId> = self
             .ids
             .iter()
@@ -201,14 +238,15 @@ impl<P: Picture> Gallery<P> {
             let Ok(fetch) = self.source(image) else {
                 continue;
             };
-            self.set(image, ImageState::Loading { since: now });
+            self.set(image, ImageState::Loading { since });
             if let Some(waiting) = self.sharing.get_mut(&fetch) {
                 waiting.push(image);
             } else {
                 self.sharing.insert(fetch.clone(), vec![image]);
-                self.fetcher.request(fetch);
+                sources.push((image, fetch));
             }
         }
+        sources
     }
 
     /// Where an image loads from, or the state it takes if it does not load.
@@ -236,33 +274,40 @@ impl<P: Picture> Gallery<P> {
     pub fn collect(&mut self, now: Instant) -> Vec<ImageId> {
         let mut changed = Vec::new();
         for Arrival { fetch, result } in self.fetcher.arrivals() {
-            for image in self.sharing.remove(&fetch).unwrap_or_default() {
-                // Too late: already shown as failed.
-                if !matches!(self.state(image), Some(ImageState::Loading { .. })) {
-                    continue;
-                }
-                let state = match &result {
-                    Ok(Decoded { picture, natural }) => {
-                        self.table.set_natural(image, *natural);
-                        ImageState::Ready(picture.clone())
-                    }
-                    Err(error) => ImageState::Failed(error.clone()),
-                };
-                self.set(image, state);
-                changed.push(image);
-            }
+            changed.extend(self.settle(&fetch, &result));
         }
         let late: Vec<ImageId> = self
             .ids
             .iter()
             .copied()
             .filter(|&image| {
-                matches!(self.state(image), Some(ImageState::Loading { since })
+                matches!(self.state(image), Some(ImageState::Loading { since: Some(since) })
                     if now.duration_since(*since) > DEADLINE)
             })
             .collect();
         for image in late {
             self.set(image, ImageState::Failed(ImageError::TimedOut));
+            changed.push(image);
+        }
+        changed
+    }
+
+    /// Gives what came from a source to the images that wait for it. Returns those.
+    fn settle(&mut self, fetch: &Fetch, result: &Result<Decoded<P>, ImageError>) -> Vec<ImageId> {
+        let mut changed = Vec::new();
+        for image in self.sharing.remove(fetch).unwrap_or_default() {
+            // Too late: already shown as failed.
+            if !matches!(self.state(image), Some(ImageState::Loading { .. })) {
+                continue;
+            }
+            let state = match result {
+                Ok(Decoded { picture, natural }) => {
+                    self.table.set_natural(image, *natural);
+                    ImageState::Ready(picture.clone())
+                }
+                Err(error) => ImageState::Failed(error.clone()),
+            };
+            self.set(image, state);
             changed.push(image);
         }
         changed
@@ -707,6 +752,36 @@ mod tests {
     }
 
     #[test]
+    fn without_threads_the_caller_is_asked_once_per_source() {
+        let doc =
+            galley_core::load(b"![a](a.png) ![b](https://x.org/b.png) ![c](a.png) ![d](d.png)\n");
+        let paints = crate::paint::paint_document(&doc);
+        let infos = crate::paint::image_infos(&doc);
+        let file = Some(PathBuf::from("/nonexistent/doc.md"));
+        let mut gallery = Gallery::new(infos, &paints, file, false, true, Arc::new(decode));
+        let paint = paints.first().expect("paragraph");
+        let [a, b, c, d] = paint.images.as_slice() else {
+            panic!("four images");
+        };
+        assert!(gallery.ask().is_empty(), "nothing is wanted yet");
+        gallery.want(paint);
+        let path = |path: &str| ImageSource::Path(path.to_owned());
+        let url = ImageSource::Url("https://x.org/b.png".to_owned());
+        assert_eq!(
+            gallery.ask(),
+            [(*a, path("a.png")), (*b, url), (*d, path("d.png"))]
+        );
+        assert!(gallery.ask().is_empty(), "asked once");
+        assert_eq!(gallery.answer(*a, Some(&png())), [*a, *c]);
+        assert_eq!(gallery.answer(*a, Some(&png())), [], "answered already");
+        assert_eq!(gallery.answer(*b, None), [*b]);
+        assert_eq!(gallery.answer(*d, Some(b"no image")), [*d]);
+        let counts = gallery.counts();
+        assert_eq!((counts.loaded, counts.failed, counts.loading), (2, 2, 0));
+        assert!(gallery.fetcher.requests.is_none(), "no thread was started");
+    }
+
+    #[test]
     fn the_gallery_loads_wanted_images_once_per_source() {
         let dir = std::env::temp_dir().join(format!("gbk-gallery-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -829,7 +904,12 @@ mod tests {
         let long_ago = Instant::now()
             .checked_sub(DEADLINE * 2)
             .expect("a past instant");
-        gallery.set(image, ImageState::Loading { since: long_ago });
+        gallery.set(
+            image,
+            ImageState::Loading {
+                since: Some(long_ago),
+            },
+        );
         assert_eq!(gallery.collect(Instant::now()), vec![image]);
         assert!(matches!(
             gallery.state(image),

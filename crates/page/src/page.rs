@@ -14,7 +14,7 @@ mod hover;
 mod select;
 mod welcome;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -178,6 +178,10 @@ pub enum Work {
     Leaf(usize),
     /// Did a step of colouring code.
     Code(Step),
+    /// Decoded an image's file of so many bytes, or found out that there is none.
+    Image(usize),
+    /// Made a picture of so many pixels.
+    Picture(usize),
 }
 
 /// What a layout depends on besides the leaf.
@@ -266,7 +270,8 @@ pub struct Opened {
     pub bare: bool,
     /// Colour all code at once: `--wait-highlights`.
     pub color_all: bool,
-    /// Start no thread and ask for no time: what takes long is done in `Page::work`. Images are boxes.
+    /// Start no thread and ask for no time: what takes long is done in `Page::work`, and images
+    /// are asked for with `News::WantImage`.
     pub alone: bool,
 }
 
@@ -312,6 +317,8 @@ struct Shown {
     pressed: Option<Hit>,
     /// Pictures made in the size they are drawn at.
     made: HashMap<ImageId, Making>,
+    /// Images' files that `work` is to decode.
+    files: VecDeque<(ImageId, Option<Vec<u8>>)>,
     /// Where the view was at the last frame.
     framed_at: Option<i64>,
     notice: Option<String>,
@@ -382,6 +389,7 @@ impl Shown {
             history: History::default(),
             pressed: None,
             made: HashMap::new(),
+            files: VecDeque::new(),
             framed_at: None,
             notice: None,
             selecting: select::Selecting::default(),
@@ -840,7 +848,10 @@ impl Page {
     /// Whether `work` has something to do.
     #[must_use]
     pub fn has_work(&self) -> bool {
-        self.shown.highlighting.has_work() || self.shown.rest.is_some()
+        self.shown.highlighting.has_work()
+            || self.shown.rest.is_some()
+            || !self.shown.files.is_empty()
+            || (self.opened.alone && self.shown.made.values().any(Making::is_under_way))
     }
 
     /// For a page that is `alone`: does what threads do for another one, telling `go_on` of each step
@@ -859,6 +870,18 @@ impl Page {
         let mut response = Response::none();
         if colored {
             response = response.layout();
+        }
+        while goes_on && let Some((image, file)) = self.shown.files.pop_front() {
+            let arrived = self.shown.gallery.answer(image, file.as_deref());
+            if !arrived.is_empty() {
+                self.lay_again(&arrived);
+                response = response.layout();
+            }
+            goes_on = go_on(Work::Image(file.map_or(0, |file| file.len())));
+        }
+        while goes_on && let Some(pixels) = self.make_picture() {
+            response = response.redraw();
+            goes_on = go_on(Work::Picture(pixels));
         }
         while goes_on && let Some(rest) = &mut self.shown.rest {
             let Some(paint) = self.shown.document.paints.get(rest.heights.len()) else {
@@ -970,17 +993,20 @@ impl Page {
 
     /// Asks for the images in sight, and forgets those far away if there are too many.
     fn load_images(&mut self) -> Response<News> {
-        // Both loading them and making them another size are for threads yet.
-        if self.opened.alone {
-            return Response::none();
-        }
         let sight = self.in_sight();
         for leaf in &sight {
             if let Some(paint) = self.shown.document.paints.get(*leaf) {
                 self.shown.gallery.want(paint);
             }
         }
-        self.shown.gallery.dispatch(Instant::now());
+        let mut response = Response::none();
+        if self.opened.alone {
+            for (image, source) in self.shown.gallery.ask() {
+                response = response.message(News::WantImage(image, source));
+            }
+        } else {
+            self.shown.gallery.dispatch(Instant::now());
+        }
         let kept: BTreeSet<ImageId> = sight
             .iter()
             .filter_map(|leaf| self.shown.document.paints.get(*leaf))
@@ -1000,7 +1026,7 @@ impl Page {
             self.shown.made.retain(|image, _| kept.contains(image));
         }
         self.make_pictures(&sight);
-        self.collect_soon(Response::none())
+        self.collect_soon(response)
     }
 
     /// Has the pictures in sight made in the size they are drawn at, where that is not their own.
@@ -1020,7 +1046,9 @@ impl Page {
             }
             // Until it is made, the one of another size is better than a box.
             let image = self.shown.made.remove(&id).and_then(|making| making.image);
-            let failed = !self.maker.ask(&self.tell, id, picture.clone(), size);
+            // Alone it is made in `work`.
+            let failed =
+                !self.opened.alone && !self.maker.ask(&self.tell, id, picture.clone(), size);
             let making = Making {
                 size,
                 image,
@@ -1028,6 +1056,28 @@ impl Page {
             };
             self.shown.made.insert(id, making);
         }
+    }
+
+    /// The file of an image that `News::WantImage` asked for, or that there is none. `work` decodes it.
+    /// After a file was read again or another shown, answers for the one before must not come here.
+    pub fn take_image(&mut self, image: ImageId, file: Option<Vec<u8>>) {
+        self.shown.files.push_back((image, file));
+    }
+
+    /// Makes one of the pictures that are still to be made in the size they are drawn at. Returns how
+    /// many pixels it has.
+    fn make_picture(&mut self) -> Option<usize> {
+        let mut made = self.shown.made.iter_mut();
+        let (&id, making) = made.find(|(_, making)| making.is_under_way())?;
+        // One that was forgotten meanwhile is asked for again when it is in sight.
+        let image = match self.shown.gallery.state(id) {
+            Some(ImageState::Ready(picture)) => picture.in_size(making.size),
+            _ => None,
+        };
+        making.failed = image.is_none();
+        making.image = image;
+        let pixels = making.image.as_ref().map(|image| image.pixels().len());
+        Some(pixels.unwrap_or(0))
     }
 
     /// A picture was made in the size it is drawn at.

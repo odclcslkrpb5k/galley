@@ -98,6 +98,12 @@ impl Picture {
         (self.image.size() == size).then_some(&self.image)
     }
 
+    /// The picture made in a size, if it can be. A drawing is read again here, so a panic is contained as
+    /// in `decode`.
+    pub(crate) fn in_size(&self, size: Size) -> Option<Arc<Image>> {
+        contained(|| self.made(size)).flatten().map(Arc::new)
+    }
+
     /// The picture made in a size.
     fn made(&self, size: Size) -> Option<Image> {
         if size.w() < 1 || size.h() < 1 || i64::from(size.w()) * i64::from(size.h()) > MAX_DRAWN {
@@ -195,8 +201,7 @@ impl Maker {
                     let Some((id, (picture, size))) = lock(&wishes).pop_first() else {
                         continue;
                     };
-                    // A drawing is read again here, so a panic is contained as in `decode`.
-                    let image = contained(|| picture.made(size)).flatten().map(Arc::new);
+                    let image = picture.in_size(size);
                     if !tell(News::Made(Made { id, size, image })) {
                         return;
                     }

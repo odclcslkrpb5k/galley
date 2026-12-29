@@ -143,6 +143,8 @@ impl From<News> for Message {
             News::Uri(uri) => Self::Outside(Outside::Uri(uri)),
             News::Told(what) => Self::Told(what),
             News::Noticed(notice) => Self::Noticed(notice),
+            // Never: this page has threads.
+            News::WantImage(..) => Self::Told("an image was asked for".to_owned()),
             News::Menu(choices) => Self::Menu(choices),
             News::Copy(text) => Self::Copy(text),
             News::Selected(text) => Self::Selected(text),

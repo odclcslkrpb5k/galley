@@ -37,15 +37,11 @@ const DOUBTED: char = 'i';
 /// state would be much to tell a host, so that is done only by a process that was given such a state.
 const DOUBTED_CODE: char = 'c';
 
-/// The kinds of work, each with a cost of its own (`Slice`), and what is counted of it.
+/// The kinds of work that can be measured, each with a cost of its own (`Slice`).
 const LAY_OUT: u8 = 1;
-const LOAD_GRAMMARS: u8 = 2;
-const FIRST_LINE: u8 = 3;
-const COLOR: u8 = 4;
-const DECODE: u8 = 5;
-const DRAW: u8 = 6;
-/// Bytes or pixels to a unit, as single ones cost less than the least that a `Slice` counts. One is
-/// added for what a leaf, a line or a picture costs however small it is.
+const COLOR: u8 = 2;
+/// Bytes to a unit, as single ones cost less than the least that a `Slice` counts. One is
+/// added for what a leaf or a line costs however small it is.
 const TO_A_UNIT: usize = 64;
 
 struct Galley {
@@ -236,26 +232,18 @@ fn doubted(state: &[u8], mark: char) -> BTreeSet<usize> {
         .collect()
 }
 
-/// What a step was, and how much of it, for `Slice`.
-fn cost(work: Work) -> (u8, u64) {
+/// What a step was, and how much of it, for `Slice`. `None` if its size says little of the time it
+/// takes: one of these is the last of a slice, or several would keep the host waiting until it gives up.
+/// The first line in a language makes its patterns, for up to a fifth of a second, and in one seen
+/// before it takes nothing. An image of 600 KB may have 40 million pixels, and a drawing of 1 KB may
+/// take seconds (all measured, 2026-12-28).
+fn cost(work: Work) -> Option<(u8, u64)> {
     let units = |count: usize| u64::try_from(count / TO_A_UNIT).unwrap_or(u64::MAX - 1) + 1;
     match work {
-        Work::Leaf(bytes) => (LAY_OUT, units(bytes)),
-        Work::Code(Step::Grammars) => (LOAD_GRAMMARS, 1),
-        Work::Code(Step::First) => (FIRST_LINE, 1),
-        Work::Code(Step::Bytes(bytes)) => (COLOR, units(bytes)),
-        Work::Image(bytes) => (DECODE, units(bytes)),
-        Work::Picture(pixels) => (DRAW, units(pixels)),
+        Work::Leaf(bytes) => Some((LAY_OUT, units(bytes))),
+        Work::Code(Step::Bytes(bytes)) => Some((COLOR, units(bytes))),
+        Work::Code(Step::Grammars | Step::First) | Work::Image(_) | Work::Picture(_) => None,
     }
-}
-
-/// Whether the size of such work says little of the time it takes, so that no measure of it holds. One
-/// of these is done to a slice, or several would keep the host waiting until it gives up. The first
-/// line in a language makes its patterns, for up to a fifth of a second, and in one seen before it
-/// takes nothing. An image of 600 KB may have 40 million pixels, and a drawing of 1 KB may take
-/// seconds (all measured, 2026-12-28).
-const fn is_unforeseeable(kind: u8) -> bool {
-    matches!(kind, LOAD_GRAMMARS | FIRST_LINE | DECODE | DRAW)
 }
 
 impl Page for Galley {
@@ -424,9 +412,12 @@ impl Page for Galley {
         let mut is_tried = false;
         self.sheet(desk, |sheet| {
             sheet.work(&mut |work| {
-                let (kind, units) = cost(work);
-                is_tried |= matches!(kind, DECODE | DRAW);
-                slice.go_on(kind, units) && !is_unforeseeable(kind)
+                is_tried |= matches!(work, Work::Image(_) | Work::Picture(_));
+                let Some((kind, units)) = cost(work) else {
+                    slice.end();
+                    return false;
+                };
+                slice.go_on(kind, units)
             })
         })?;
         if is_tried && self.trying.take().is_some() {
@@ -461,26 +452,10 @@ mod tests {
     #[test]
     fn no_step_is_free_and_more_of_it_costs_more() {
         // One that cost nothing could be repeated for ever in one slice.
-        let of_size: [fn(usize) -> Work; 4] = [
-            Work::Leaf,
-            |bytes| Work::Code(Step::Bytes(bytes)),
-            Work::Image,
-            Work::Picture,
-        ];
-        let mut kinds = Vec::new();
-        for work in of_size {
-            let (kind, least) = cost(work(0));
-            assert_eq!(least, 1);
-            assert_eq!(cost(work(10 * TO_A_UNIT)), (kind, 11));
-            kinds.push(kind);
-        }
-        for step in [Step::Grammars, Step::First] {
-            let (kind, units) = cost(Work::Code(step));
-            assert_eq!(units, 1);
-            kinds.push(kind);
-        }
-        kinds.sort_unstable();
-        kinds.dedup();
-        assert_eq!(kinds.len(), 6, "each kind is timed by itself");
+        let line = |bytes| Work::Code(Step::Bytes(bytes));
+        assert_eq!(cost(Work::Leaf(0)), Some((LAY_OUT, 1)));
+        assert_eq!(cost(Work::Leaf(10 * TO_A_UNIT)), Some((LAY_OUT, 11)));
+        assert_eq!(cost(line(0)), Some((COLOR, 1)));
+        assert_eq!(cost(line(10 * TO_A_UNIT)), Some((COLOR, 11)));
     }
 }

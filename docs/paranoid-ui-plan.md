@@ -66,7 +66,7 @@ Lost or different:
 - **One wall fewer around images from the internet.** Today glycin decodes PNG, JPEG, GIF and SVG in a
   separate process; after the move they would be decoded inside Galley. The toolkit's codecs have no
   `unsafe` and bound their work, which makes the step smaller, but it is a loss.
-- WebP and BMP images show their placeholder and alt text.
+- BMP images show their placeholder and alt text.
 - A file that some program might run opens its folder; no application can be chosen for it.
 - Square corners in the menu, find bar and notices; the scrollbar is the classic one with arrows,
   instead of our thin line.
@@ -122,7 +122,8 @@ As built (2026-12-23):
 - `galley-view` took the image fetching (`images`, with the decoder as a parameter) and the rules for when a saved
   file is read again (`saving`); both programs use them. The watching itself is ours, an inotify thread.
 - A picture shown at another size than its own is made in that size on a thread; drawings are drawn anew, so an
-  enlarged SVG is sharp, where Galley's is blurred. WebP and BMP are not read (a box with the alt text).
+  enlarged SVG is sharp, where Galley's is blurred. BMP is not read (a box with the alt text), nor was
+  WebP until 2026-12-29.
 - Dark follows a theme named `*-dark`, or GTK's "prefer dark" setting in its settings.ini (GTK 3's or 4's), and
   changes with them while the window is open. Galley looks at the theme's name, GTK 4's setting and the portal.
 - Links to other Markdown files open in a `galley-next` window of their own. Web links and other files are not opened
@@ -144,7 +145,7 @@ As built (2026-12-23):
 - Other programs are started through `xdg-open`, `gio` and `gtk-launch`. What Galley lets the user choose an
   application for (a file that one might run) opens its folder here, with a notice: the toolkit has no chooser.
 - In the dark, bars, menus and dialogs take their colours from the page: the classic ones are bright.
-- Still less than Galley: WebP and BMP, that chooser, and the portal's word on dark or light.
+- Still less than Galley: BMP, that chooser, and the portal's word on dark or light.
 
 **Stage 5. Side by side.** The full gate for both, independent reviews as for every milestone (plan
 §10), all of §4 again. The user reads with `galley-next` for as long as they like; the GTK version stays
@@ -244,7 +245,7 @@ Fidelity:
    and Hindi are not.
 7. **A word on stability:** we pin a commit, so we need to be told what a newer one breaks.
 
-**Later, or never:** WebP (one image in our corpus) and BMP; input methods; an ellipsis at the end
+**Later, or never:** BMP; input methods; an ellipsis at the end
 (cutting in the middle will do).
 
 **The toolkit's answer** (2026-12-23): yes to 1 to 5, none built yet. Hover would be opt-in. A network

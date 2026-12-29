@@ -43,13 +43,17 @@ fn error(why: &paranoid_ui::ImageError) -> ImageError {
     use paranoid_ui::ImageError as Of;
     match why {
         Of::Unknown => ImageError::NotAnImage,
-        Of::Png(_) | Of::Jpeg(_) | Of::Gif(_) | Of::Svg(_) | Of::Empty | Of::Samples => {
-            ImageError::Corrupt
-        }
+        Of::Png(_)
+        | Of::Jpeg(_)
+        | Of::Gif(_)
+        | Of::Webp(_)
+        | Of::Svg(_)
+        | Of::Empty
+        | Of::Samples => ImageError::Corrupt,
     }
 }
 
-/// Decodes an image file. WebP and BMP are not read by the toolkit. A file that the decoder panics at is
+/// Decodes an image file. BMP is not read by the toolkit. A file that the decoder panics at is
 /// a corrupt one: it was made by a stranger, and must not end the program.
 pub(crate) fn decode(
     bytes: &[u8],
@@ -288,12 +292,13 @@ mod tests {
     /// has every byte replaced.
     #[test]
     fn damaged_files_are_refused_or_drawn_and_never_panic() {
-        let files: [&[u8]; 5] = [
+        let files: [&[u8]; 6] = [
             include_bytes!("../tests/data/dot.png"),
             include_bytes!("../tests/data/dot.jpg"),
             include_bytes!("../tests/data/progressive.jpg"),
             include_bytes!("../tests/data/dot.gif"),
             include_bytes!("../tests/data/dot.svg"),
+            include_bytes!("../tests/data/turned.webp"),
         ];
         let fonts = Arc::new(DrawingFonts::default());
         let (mut drawn, mut refused) = (0, 0);
@@ -302,7 +307,10 @@ mod tests {
             Err(_) => refused += 1,
         };
         for file in files {
-            assert_eq!(decode(file, &fonts).expect("whole").natural, (9, 7));
+            // The WebP is stored on its side, 64 by 48.
+            let is_webp = file.starts_with(b"RIFF");
+            let size = if is_webp { (48, 64) } else { (9, 7) };
+            assert_eq!(decode(file, &fonts).expect("whole").natural, size);
             for at in 0..file.len() {
                 try_one(file.get(..at).expect("a part"));
                 let mut damaged = file.to_vec();

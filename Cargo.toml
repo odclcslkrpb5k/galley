@@ -20,9 +20,9 @@ pangocairo = "0.22.9"
 # Watching a file (inotify) in the trial; the version its toolkit pins.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "event", "fs"] }
 # The user's own toolkit, for the trial in crates/next only (docs/paranoid-ui-plan.md).
-paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "76085a538436bc7f55f8f140fa97ce0b18b27085" }
-paranoid-ui-chase = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "76085a538436bc7f55f8f140fa97ce0b18b27085" }
-paranoid-ui-forme-program = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "76085a538436bc7f55f8f140fa97ce0b18b27085" }
+paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "ddae2e0acace9c49eb8da5fb8257e7dee69e8193" }
+paranoid-ui-chase = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "ddae2e0acace9c49eb8da5fb8257e7dee69e8193" }
+paranoid-ui-forme-program = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "ddae2e0acace9c49eb8da5fb8257e7dee69e8193" }
 thiserror = "2.0.21"
 # Remote images (docs/plan.md §4.6): a small blocking HTTP client on worker threads, TLS by
 # rustls with ring, certificates checked against the system's store (no bundled roots).

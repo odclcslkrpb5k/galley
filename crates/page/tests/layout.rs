@@ -9,7 +9,9 @@ use std::time::Duration;
 use galley_page::{Colors, News, Opened, Page, Work};
 use galley_view::image::ImageSource;
 use galley_view::loading::loaded;
-use paranoid_ui::{Fonts, Id, Response, Size, TextSize, Ui};
+use paranoid_ui::{
+    Event, Fonts, Id, Key, Modifiers, MouseButton, Point, Response, Size, TextSize, Ui,
+};
 
 const SIZE: Size = Size::new(600, 400);
 /// Far more than threads need to lay these documents out, on a busy machine too.
@@ -251,4 +253,121 @@ fn alone_it_asks_for_images_and_draws_them() {
         shown.news.try_recv().is_err(),
         "a thread had something to say"
     );
+}
+
+impl Shown {
+    fn event(&mut self, event: Event) -> Vec<News> {
+        self.ui.event(event);
+        self.ui.layout(SIZE);
+        self.ui.take_messages()
+    }
+
+    fn key(&mut self, key: Key, held: Modifiers) -> Vec<News> {
+        self.event(Event::Key(key, held))
+    }
+
+    fn go(&mut self, state: &str) {
+        self.ui
+            .update_view(self.page, |page| page.go(state))
+            .expect("the page is there");
+        self.ui.layout(SIZE);
+    }
+}
+
+#[test]
+fn alone_it_can_be_left_and_gone_back_to() {
+    let text = mixed(30);
+    let mut shown = Shown::with(&text, true);
+    shown.ui.layout(SIZE);
+    assert_eq!(shown.page().state(), "1 top 0");
+    let mut states = Vec::new();
+    for _ in 0..3 {
+        let news = shown.key(Key::PageDown, Modifiers::default());
+        assert!(
+            matches!(news.as_slice(), [News::Moved { jumped: false }]),
+            "{news:?}"
+        );
+        states.push((shown.page().state(), shown.page().top_leaf()));
+    }
+    // In the same page, and in one that is not laid out yet.
+    for (state, leaf) in &states {
+        shown.go(state);
+        assert_eq!(
+            (&shown.page().state(), shown.page().top_leaf()),
+            (state, *leaf)
+        );
+        let mut anew = Shown::with(&text, true);
+        anew.go(state);
+        assert_eq!(
+            (&anew.page().state(), anew.page().top_leaf()),
+            (state, *leaf)
+        );
+    }
+    // With details open, which are part of it.
+    shown.go("1 top 0 0 2");
+    assert_eq!(shown.page().state(), "1 top 0 0 2");
+    // What is none, or from another file.
+    for odd in [
+        "",
+        "2 5 0",
+        "1",
+        "1 5",
+        "1 99999999999999999999 0",
+        "1 -1 x 7777",
+    ] {
+        shown.go(odd);
+    }
+    shown.go("1 123456 1000");
+    assert!(shown.page().top_leaf() < shown.page().counts().leaves);
+}
+
+#[test]
+fn alone_it_leaves_to_the_host_what_is_the_hosts() {
+    let mut shown = Shown::with(b"[a link](other.md#x) and [out](https://x.org/)\n", true);
+    shown.ui.layout(SIZE);
+    let control = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    // Closing and reading again.
+    for (key, held) in [(Key::Char('w'), control), (Key::F(5), Modifiers::default())] {
+        assert!(shown.key(key, held).is_empty(), "{key:?}");
+    }
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    for (key, held) in [(Key::Menu, Modifiers::default()), (Key::F(10), shift)] {
+        let news = shown.key(key, held);
+        let [News::Menu(_, choices)] = news.as_slice() else {
+            panic!("no menu: {news:?}");
+        };
+        // The host offers a link's address itself, so that it is the one that was seen.
+        let labels: Vec<_> = choices.iter().map(|choice| choice.label).collect();
+        assert_eq!(labels, ["Copy paragraph"], "{key:?}");
+    }
+    // The first link is at the start of the first line: found by moving over it, then clicked.
+    let at = (0..60).step_by(4).map(|y| Point::new(60, y));
+    let mut under = at.map(|at| (at, shown.event(Event::PointerMoved(at))));
+    let (at, news) = under
+        .find(|(_, news)| !news.is_empty())
+        .expect("a link under the pointer");
+    drop(under);
+    assert!(
+        matches!(news.as_slice(), [News::Under(Some(address))] if address == "other.md#x"),
+        "{news:?}"
+    );
+    shown.event(Event::Pressed(
+        at,
+        MouseButton::Left,
+        Modifiers::default(),
+        0,
+    ));
+    let news = shown.event(Event::Released(at, MouseButton::Left));
+    assert!(
+        matches!(news.as_slice(), [News::Follow(address)] if address == "other.md#x"),
+        "{news:?}"
+    );
+    let news = shown.event(Event::PointerMoved(Point::new(40, 300)));
+    assert!(matches!(news.as_slice(), [News::Under(None)]), "{news:?}");
 }

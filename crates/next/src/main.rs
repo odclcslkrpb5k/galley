@@ -143,9 +143,11 @@ impl From<News> for Message {
             News::Uri(uri) => Self::Outside(Outside::Uri(uri)),
             News::Told(what) => Self::Told(what),
             News::Noticed(notice) => Self::Noticed(notice),
-            // Never: this page has threads.
-            News::WantImage(..) => Self::Told("an image was asked for".to_owned()),
-            News::Menu(choices) => Self::Menu(choices),
+            // Those of a page that is alone, which this one is not.
+            News::WantImage(..) | News::Follow(_) | News::Under(_) | News::Moved { .. } => {
+                Self::Told("the page asked for something that this window does not do".to_owned())
+            }
+            News::Menu(_, choices) => Self::Menu(choices),
             News::Copy(text) => Self::Copy(text),
             News::Selected(text) => Self::Selected(text),
             News::Close => Self::Close,

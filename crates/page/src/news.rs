@@ -6,6 +6,7 @@ use std::sync::Arc;
 use galley_core::units::ImageId;
 use galley_view::copying::Choice;
 use galley_view::image::ImageSource;
+use paranoid_ui::Point;
 
 use crate::page::AllLaid;
 use crate::pictures::Made;
@@ -41,8 +42,16 @@ pub enum News {
     Noticed(String),
     /// A page that is `alone` needs an image's file: for `Page::take_image`.
     WantImage(ImageId, ImageSource),
-    /// A menu was asked for; it can copy these.
-    Menu(Vec<Choice>),
+    /// A page that is `alone`: a link out of the document was followed. Its address is as in the file.
+    Follow(String),
+    /// A page that is `alone`: the address of the link under the pointer, if there is one.
+    Under(Option<String>),
+    /// A page that is `alone`: `Page::state` is another. `jumped`: by a link within the document.
+    Moved {
+        jumped: bool,
+    },
+    /// A menu was asked for at this place; it can copy these.
+    Menu(Point, Vec<Choice>),
     Copy(String),
     /// Text was selected: the middle button pastes it.
     Selected(String),

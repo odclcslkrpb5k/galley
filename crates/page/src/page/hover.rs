@@ -32,7 +32,7 @@ pub const COPY_SELECTED: &str = "Copy";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Hover {
     code: Option<CodeBlockId>,
-    link: Option<Target>,
+    pub(super) link: Option<Target>,
     image: Option<ImageId>,
 }
 
@@ -115,7 +115,8 @@ impl Page {
     /// Where a block's button is: at its top right, or at the top of the view while that is scrolled
     /// past. `None` if it would not be seen.
     fn button(&self, block: CodeBlockId) -> Option<Rect> {
-        let look = self.look?;
+        // A host lets a page copy only by its menu and keys.
+        let look = self.look.filter(|_| !self.opened.alone)?;
         let range = self.shown.code_blocks.get(&block)?;
         let first = self.shown.document.paints.get(range.start)?;
         let last = self.shown.document.paints.get(range.end.checked_sub(1)?)?;
@@ -192,11 +193,10 @@ impl Page {
 
     fn note(&self) -> Option<String> {
         let hover = &self.shown.hover;
-        let document = self.opened.path.as_deref();
-        let of_link = hover
-            .link
-            .as_ref()
-            .and_then(|link| describe(link, document));
+        let document = self.document();
+        // Alone, the host shows it.
+        let link = hover.link.as_ref().filter(|_| !self.opened.alone);
+        let of_link = link.and_then(|link| describe(link, document));
         of_link.or_else(|| self.image_note(hover.image?))
     }
 
@@ -250,7 +250,7 @@ impl Page {
 
     /// What the menu offers at a point: what is selected, then what is there.
     pub fn choices(&self, at: Point) -> Vec<Choice> {
-        let document = self.opened.path.as_deref();
+        let document = self.document();
         let selected = self.selected_text().map(|text| Choice {
             label: COPY_SELECTED,
             text,
@@ -260,8 +260,11 @@ impl Page {
             let info = image.and_then(|image| self.shown.gallery.table().info(image));
             let source = info.and_then(|info| info.source.as_ref());
             let link = match self.hit(at) {
-                Some(Hit::Link(target)) => link_address(&target, document, &self.shown.anchors),
-                Some(Hit::Copy(_) | Hit::Summary(_)) | None => None,
+                // Alone, the host offers it itself.
+                Some(Hit::Link(target)) if !self.opened.alone => {
+                    link_address(&target, document, &self.shown.anchors)
+                }
+                Some(_) | None => None,
             };
             let under = Under {
                 point: self.point_in(leaf, local),

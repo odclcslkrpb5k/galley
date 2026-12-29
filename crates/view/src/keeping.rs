@@ -41,6 +41,18 @@ pub struct Shown<'a> {
 }
 
 impl Shown<'_> {
+    /// The first line that a paint was made from.
+    #[must_use]
+    pub fn line_of(&self, paint: usize) -> Option<usize> {
+        self.lines_of(paint).map(|lines| lines.start)
+    }
+
+    /// The first paint made from the smallest leaf that a line is in, or else from the next one.
+    #[must_use]
+    pub fn paint_at(&self, line: usize) -> Option<usize> {
+        self.made_from(self.around(line)?).first().copied()
+    }
+
     fn lines_of(&self, paint: usize) -> Option<&Range<usize>> {
         self.lines.leaves.get(self.paints.get(paint)?.source)
     }

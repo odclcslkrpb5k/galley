@@ -9,6 +9,7 @@
 //! What can wait until there is something to see (images, code's colours) starts after a frame, and
 //! is collected by a timer that runs only while something is under way.
 
+mod alone;
 mod find;
 mod hover;
 mod select;
@@ -421,6 +422,8 @@ pub struct Page {
     fonts: Arc<OnceLock<Arc<DrawingFonts>>>,
     maker: Maker,
     collecting: bool,
+    /// The last event led to another place by a link.
+    jumped: bool,
     /// What selected text is painted over with.
     tint: Option<Image>,
     finding: find::Finding,
@@ -492,6 +495,7 @@ impl Page {
             fonts,
             maker: Maker::default(),
             collecting: false,
+            jumped: false,
             finding: find::Finding::default(),
             welcome: None,
             counts: Counts {
@@ -1206,10 +1210,21 @@ impl Page {
                 return self.select_all();
             }
         }
+        if self.opened.alone
+            && let Some(menu) = self.menu_key(key, held)
+        {
+            return menu;
+        }
         let Some(action) = action(key, held) else {
             return Response::unused();
         };
         match action {
+            // The host's.
+            Action::Close | Action::Back | Action::Forward | Action::Reload
+                if self.opened.alone =>
+            {
+                Response::unused()
+            }
             Action::Scroll(scroll) => {
                 let em = self.look.map_or(16.0, |look| look.metrics.em_px);
                 let target = navigation::scroll_target(
@@ -1262,6 +1277,9 @@ impl Page {
 
     fn follow(&mut self, target: Target) -> Response<News> {
         match target {
+            Target::Uri(_) | Target::Relative { .. } if self.opened.alone => {
+                self.follow_alone(&target)
+            }
             Target::Leaf(leaf) => match first_paint_of(&self.shown.document.paints, leaf.index()) {
                 Some(paint) => self.reveal(paint),
                 None => Response::none(),
@@ -1308,6 +1326,7 @@ impl Page {
     fn reveal(&mut self, paint: usize) -> Response<News> {
         let here = self.here();
         self.shown.history.jumped(here);
+        self.jumped = true;
         let opened = self.open_around(paint);
         let before = self.position();
         self.shown.place = (paint, 0);
@@ -1552,7 +1571,7 @@ impl Page {
                 button: MouseButton::Right,
                 ..
             } if self.opened.path.is_some() => {
-                Response::none().message(News::Menu(self.choices(at)))
+                Response::none().message(News::Menu(at, self.choices(at)))
             }
             ViewEvent::Moved { at, .. } => self.drag_text(cx, at),
             // Only where it went down: a press moved away was thought better of.
@@ -1645,7 +1664,12 @@ impl<M: From<News> + 'static> View<M> for Page {
     }
 
     fn event(&mut self, cx: &Context<'_>, event: ViewEvent) -> Response<M> {
-        self.take_event(cx, event).map(M::from)
+        let response = if self.opened.alone {
+            self.tell_host(|page| page.take_event(cx, event))
+        } else {
+            self.take_event(cx, event)
+        };
+        response.map(M::from)
     }
 
     fn paint(&self, _cx: &Context<'_>, painter: &mut Painter<'_>) {

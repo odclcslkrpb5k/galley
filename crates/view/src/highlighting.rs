@@ -11,10 +11,13 @@
 //! `CHUNK_LINES` lines or `STEP_TIME` at a time, so no request waits behind a whole long block.
 //! Each block is read once, as far as it has been asked for. Tokens come back to the main thread
 //! as data (`render::highlight`), which colours them; no layout is made here.
+//!
+//! A program that may have no thread and no clock (a forme, docs/chase-plan.md) reads the same way
+//! where it is: `Highlighting::without_thread`, then `work`, a line at a time for as long as its
+//! caller lets it. Nothing there notices that a line takes long.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::rc::Rc;
@@ -22,7 +25,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use galley_core::units::CodeBlockId;
-use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
+use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxSet};
 
 use crate::highlight::{CodeSource, Highlights, Token, TokenClass};
 use crate::paint::LeafPaint;
@@ -153,6 +156,9 @@ pub struct Highlighting {
     /// Asked for since the last dispatch.
     wanted: Vec<Request>,
     thread: Option<Thread>,
+    /// Reads without a thread, in `work`; and what does so, once there was something to read.
+    is_here: bool,
+    here: Option<Reader>,
     /// Off while `--check-heights` compares layouts without `--wait-highlights`.
     enabled: bool,
     /// `SLOW_BASE`, or more for tests that run the thread on a loaded machine in a debug build
@@ -180,6 +186,18 @@ struct Reply {
     until: usize,
     tokens: Vec<Token>,
     stopped: Option<Plain>,
+}
+
+/// What `Highlighting::work` has just done. They cost very different amounts of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Loaded the grammars, once.
+    Grammars,
+    /// Read a block's first line: for the first block in a language that compiles its patterns, 20 to
+    /// 40 ms for most (`SLOW_BASE`).
+    First,
+    /// Read a later line of so many bytes, or came upon one that is not read.
+    Bytes(usize),
 }
 
 impl Highlighting {
@@ -225,8 +243,19 @@ impl Highlighting {
             sources: Some(sources),
             wanted: Vec::new(),
             thread: None,
+            is_here: false,
+            here: None,
             enabled,
             slow_base: SLOW_BASE,
+        }
+    }
+
+    /// Reads in `work` and not on a thread, and asks for no time.
+    #[must_use]
+    pub fn without_thread(self) -> Self {
+        Self {
+            is_here: true,
+            ..self
         }
     }
 
@@ -304,7 +333,7 @@ impl Highlighting {
     /// was sent. Never call this inside a frame: starting a thread is not free (the probe counts
     /// sends inside frames, and the smoke requires none).
     pub fn dispatch(&mut self) -> bool {
-        if self.wanted.is_empty() {
+        if self.wanted.is_empty() || self.is_here {
             return false;
         }
         if self.thread.is_none() {
@@ -351,31 +380,92 @@ impl Highlighting {
                 }
                 Some(Ok(reply)) => reply,
             };
-            let Some(block) = self.blocks.get_mut(&reply.block) else {
-                continue;
-            };
-            let from = block.done;
-            block.done = block.done.max(reply.until);
-            if let Some(why) = reply.stopped {
-                block.state = State::Plain(why);
-            } else if block.done >= block.len {
-                block.state = State::Highlighted;
-            }
-            affected.extend(
-                block
-                    .paints
-                    .iter()
-                    .filter(|&&(_, start, end)| start < block.done && end > from)
-                    .map(|&(paint, _, _)| paint),
-            );
-            if !reply.tokens.is_empty() {
-                Rc::make_mut(&mut self.table).extend(reply.block, reply.tokens);
-            }
+            self.note(reply, &mut affected);
         }
         affected
     }
 
-    /// Whether anything sent to the thread has not come back yet.
+    /// Adds what was found to the record, and the paints that show it to `affected`.
+    fn note(&mut self, reply: Reply, affected: &mut Vec<usize>) {
+        let Some(block) = self.blocks.get_mut(&reply.block) else {
+            return;
+        };
+        let from = block.done;
+        block.done = block.done.max(reply.until);
+        if let Some(why) = reply.stopped {
+            block.state = State::Plain(why);
+        } else if block.done >= block.len {
+            block.state = State::Highlighted;
+        }
+        affected.extend(
+            block
+                .paints
+                .iter()
+                .filter(|&&(_, start, end)| start < block.done && end > from)
+                .map(|&(paint, _, _)| paint),
+        );
+        if !reply.tokens.is_empty() {
+            Rc::make_mut(&mut self.table).extend(reply.block, reply.tokens);
+        }
+    }
+
+    /// Without a thread: reads what was asked for, telling `go_on` of each step it has done, until
+    /// that says no or nothing is left. Returns the paints that show what it found. There is more
+    /// to do while `has_work`.
+    pub fn work(&mut self, go_on: &mut dyn FnMut(Step) -> bool) -> Vec<usize> {
+        let mut affected = Vec::new();
+        if !self.is_here {
+            return affected;
+        }
+        let mut reader = match (self.here.take(), self.wanted.is_empty()) {
+            (Some(reader), _) => reader,
+            (None, true) => return affected,
+            (None, false) => {
+                let sources = self.sources.take().unwrap_or_default();
+                let Some(reader) = Reader::new(sources, self.slow_base) else {
+                    self.gone();
+                    return affected;
+                };
+                if !go_on(Step::Grammars) {
+                    self.here = Some(reader);
+                    return affected;
+                }
+                reader
+            }
+        };
+        for request in std::mem::take(&mut self.wanted) {
+            if let Some(block) = self.blocks.get_mut(&request.block) {
+                block.sent = block.sent.max(request.until);
+            }
+            if let Some(reply) = reader.take(request) {
+                self.note(reply, &mut affected);
+            }
+        }
+        while let Some((from, reply)) = reader.step(&|| Duration::ZERO, 1) {
+            let step = if from == 0 {
+                Step::First
+            } else {
+                Step::Bytes(reply.until.saturating_sub(from))
+            };
+            self.note(reply, &mut affected);
+            if !go_on(step) {
+                break;
+            }
+        }
+        self.here = Some(reader);
+        // Many lines of one paint.
+        affected.sort_unstable();
+        affected.dedup();
+        affected
+    }
+
+    /// Whether `work` has something to do.
+    #[must_use]
+    pub fn has_work(&self) -> bool {
+        self.is_here && (!self.wanted.is_empty() || self.busy())
+    }
+
+    /// Whether anything sent to be read has not come back yet.
     pub fn busy(&self) -> bool {
         self.blocks.values().any(Block::pending)
     }
@@ -431,38 +521,36 @@ fn start(
     let (requests, requests_in) = mpsc::channel();
     let (replies_out, replies) = mpsc::channel();
     threads::start_named("highlighter", move || {
-        run(&sources, &requests_in, &replies_out, slow_base);
+        run(sources, &requests_in, &replies_out, slow_base);
     })?;
     Ok(Thread { requests, replies })
 }
 
 /// The thread: takes requests, reads blocks a step at a time, least left to read first.
 fn run(
-    sources: &HashMap<CodeBlockId, CodeSource>,
+    sources: HashMap<CodeBlockId, CodeSource>,
     requests: &Receiver<Request>,
     replies: &Sender<Reply>,
     slow_base: Duration,
 ) {
     // A set that does not load leaves every block plain (the main thread sees the thread gone).
-    let Some(syntaxes) = syntaxes() else {
+    let Some(mut reader) = Reader::new(sources, slow_base) else {
         return;
     };
-    let classes = classes();
     let clock = WorkClock::start();
-    let mut jobs: HashMap<CodeBlockId, Job<'_>> = HashMap::new();
     loop {
-        if jobs.values().all(Job::idle) {
+        if reader.idle() {
             let Ok(request) = requests.recv() else {
                 return;
             };
-            if !take(&mut jobs, request, (sources, &syntaxes), replies, slow_base) {
+            if !answer(reader.take(request), replies) {
                 return;
             }
         }
         loop {
             match requests.try_recv() {
                 Ok(request) => {
-                    if !take(&mut jobs, request, (sources, &syntaxes), replies, slow_base) {
+                    if !answer(reader.take(request), replies) {
                         return;
                     }
                 }
@@ -470,20 +558,80 @@ fn run(
                 Err(TryRecvError::Disconnected) => return,
             }
         }
-        let next = next_job(&jobs);
-        let Some((block, job)) = next.and_then(|block| Some((block, jobs.get_mut(&block)?))) else {
-            continue;
-        };
-        let (tokens, stopped) = job.step(&syntaxes, &classes, &|| clock.now());
+        let found = reader.step(&|| clock.now(), CHUNK_LINES);
+        if !answer(found.map(|(_from, reply)| reply), replies) {
+            return;
+        }
+    }
+}
+
+/// Sends a reply, if there is one. Returns false once the main thread is gone.
+fn answer(reply: Option<Reply>, replies: &Sender<Reply>) -> bool {
+    reply.is_none_or(|reply| replies.send(reply).is_ok())
+}
+
+/// Reads blocks as far as it is asked to, on the thread or without one.
+#[derive(Debug)]
+struct Reader {
+    /// The code of blocks that nobody has asked for yet.
+    sources: HashMap<CodeBlockId, CodeSource>,
+    syntaxes: SyntaxSet,
+    classes: Vec<(Scope, TokenClass)>,
+    jobs: HashMap<CodeBlockId, Job>,
+    slow_base: Duration,
+}
+
+impl Reader {
+    /// `None` if the grammars do not load.
+    fn new(sources: HashMap<CodeBlockId, CodeSource>, slow_base: Duration) -> Option<Self> {
+        Some(Self {
+            sources,
+            syntaxes: syntaxes()?,
+            classes: classes(),
+            jobs: HashMap::new(),
+            slow_base,
+        })
+    }
+
+    fn idle(&self) -> bool {
+        self.jobs.values().all(Job::idle)
+    }
+
+    /// Takes a request: a block's first starts its job (or, with no grammar, is answered plain at
+    /// once); a later one asks for more of it.
+    fn take(&mut self, request: Request) -> Option<Reply> {
+        if let Some(source) = self.sources.remove(&request.block) {
+            let Some(job) = Job::new(source, &self.syntaxes) else {
+                return Some(Reply {
+                    block: request.block,
+                    until: 0,
+                    tokens: Vec::new(),
+                    stopped: Some(Plain::NoGrammar),
+                });
+            };
+            let slow_base = self.slow_base;
+            self.jobs.insert(request.block, Job { slow_base, ..job });
+        }
+        if let Some(job) = self.jobs.get_mut(&request.block) {
+            job.until = job.until.max(request.until.min(job.source.text.len()));
+        }
+        None
+    }
+
+    /// Reads up to `lines` lines of the block with least left to read. Returns where it began
+    /// and what it found; `None` if there is nothing to read.
+    fn step(&mut self, now: &dyn Fn() -> Duration, lines: usize) -> Option<(usize, Reply)> {
+        let block = next_job(&self.jobs)?;
+        let job = self.jobs.get_mut(&block)?;
+        let from = job.at;
+        let (tokens, stopped) = job.step(&self.syntaxes, &self.classes, now, lines);
         let reply = Reply {
             block,
             until: job.at,
             tokens,
             stopped,
         };
-        if replies.send(reply).is_err() {
-            return;
-        }
+        Some((from, reply))
     }
 }
 
@@ -505,10 +653,9 @@ impl WorkClock {
         }
     }
 
-    fn now(&self) -> Instant {
-        self.worked()
-            .and_then(|worked| self.started.checked_add(worked))
-            .unwrap_or_else(Instant::now)
+    /// The time worked, from some beginning.
+    fn now(&self) -> Duration {
+        self.worked().unwrap_or_else(|| self.started.elapsed())
     }
 
     fn worked(&self) -> Option<Duration> {
@@ -520,38 +667,6 @@ impl WorkClock {
     }
 }
 
-/// Takes a request: a block's first starts its job (or, with no grammar, is answered plain at
-/// once); a later one asks for more of it. Returns false once the main thread is gone.
-fn take<'a>(
-    jobs: &mut HashMap<CodeBlockId, Job<'a>>,
-    request: Request,
-    (sources, syntaxes): (&'a HashMap<CodeBlockId, CodeSource>, &'a SyntaxSet),
-    replies: &Sender<Reply>,
-    slow_base: Duration,
-) -> bool {
-    let job = match jobs.entry(request.block) {
-        Entry::Occupied(entry) => entry.into_mut(),
-        Entry::Vacant(entry) => {
-            let Some(source) = sources.get(&request.block) else {
-                return true;
-            };
-            let Some(job) = Job::new(source, syntaxes) else {
-                return replies
-                    .send(Reply {
-                        block: request.block,
-                        until: 0,
-                        tokens: Vec::new(),
-                        stopped: Some(Plain::NoGrammar),
-                    })
-                    .is_ok();
-            };
-            entry.insert(Job { slow_base, ..job })
-        }
-    };
-    job.until = job.until.max(request.until.min(job.text.len()));
-    true
-}
-
 /// Whether `took` is too long for reading the first `read` bytes of a block.
 /// `base` is `SLOW_BASE` but in tests.
 fn too_slow(took: Duration, read: usize, base: Duration) -> bool {
@@ -560,7 +675,7 @@ fn too_slow(took: Duration, read: usize, base: Duration) -> bool {
 }
 
 /// The job to step next: of those with work, the one with least left to read.
-fn next_job(jobs: &HashMap<CodeBlockId, Job<'_>>) -> Option<CodeBlockId> {
+fn next_job(jobs: &HashMap<CodeBlockId, Job>) -> Option<CodeBlockId> {
     nearest(
         jobs.iter()
             .filter(|(_, job)| !job.idle())
@@ -610,10 +725,10 @@ struct Unparsed;
 
 /// One block being read.
 #[derive(Debug)]
-struct Job<'a> {
-    text: &'a str,
-    syntax: &'a SyntaxReference,
-    session: bool,
+struct Job {
+    source: CodeSource,
+    /// Its grammar, by its place in the set.
+    syntax: usize,
     state: ParseState,
     stack: ScopeStack,
     /// The next line starts here.
@@ -626,15 +741,15 @@ struct Job<'a> {
     slow_base: Duration,
 }
 
-impl<'a> Job<'a> {
+impl Job {
     /// A job for `source`, if there is a grammar for its language.
-    fn new(source: &'a CodeSource, syntaxes: &'a SyntaxSet) -> Option<Self> {
-        let syntax = syntaxes.find_syntax_by_token(&source.language.name)?;
+    fn new(source: CodeSource, syntaxes: &SyntaxSet) -> Option<Self> {
+        let grammar = syntaxes.find_syntax_by_token(&source.language.name)?;
+        let mut all = syntaxes.syntaxes().iter();
         Some(Self {
-            text: &source.text,
-            syntax,
-            session: source.language.session,
-            state: ParseState::new(syntax),
+            syntax: all.position(|syntax| std::ptr::eq(syntax, grammar))?,
+            state: ParseState::new(grammar),
+            source,
             stack: ScopeStack::new(),
             at: 0,
             until: 0,
@@ -649,19 +764,20 @@ impl<'a> Job<'a> {
         self.stopped.is_some() || self.at >= self.until
     }
 
-    /// Reads towards `until`: up to `CHUNK_LINES` lines, or until `STEP_TIME` has passed by
+    /// Reads towards `until`: up to `most` lines, or until `STEP_TIME` has passed by
     /// `now`. Returns the tokens found, and why it stopped for good, if it did.
     fn step(
         &mut self,
         syntaxes: &SyntaxSet,
         classes: &[(Scope, TokenClass)],
-        now: &dyn Fn() -> Instant,
+        now: &dyn Fn() -> Duration,
+        most: usize,
     ) -> (Vec<Token>, Option<Plain>) {
         let mut tokens = Vec::new();
         let mut lines = 0;
         let started = now();
-        while self.at < self.until && lines < CHUNK_LINES && self.stopped.is_none() {
-            let rest = self.text.get(self.at..).unwrap_or_default();
+        while self.at < self.until && lines < most && self.stopped.is_none() {
+            let rest = self.source.text.get(self.at..).unwrap_or_default();
             let line = rest.split_inclusive('\n').next().unwrap_or_default();
             if line.len() > MAX_LINE_BYTES {
                 self.stopped = Some(Plain::LongLine);
@@ -675,13 +791,13 @@ impl<'a> Job<'a> {
                 Cow::Owned(format!("{line}\n"))
             };
             let line_started = now();
-            let read = if self.session {
+            let read = if self.source.language.session {
                 self.read_session_line(&ended, syntaxes, classes, &mut tokens)
             } else {
                 read_line(
                     &mut self.state,
                     &mut self.stack,
-                    (&ended, self.at, self.text.len()),
+                    (&ended, self.at, self.source.text.len()),
                     syntaxes,
                     classes,
                     &mut tokens,
@@ -694,12 +810,12 @@ impl<'a> Job<'a> {
             self.at += line.len();
             lines += 1;
             let ended_at = now();
-            self.took += ended_at.duration_since(line_started);
+            self.took += ended_at.saturating_sub(line_started);
             // The line is kept; the rest of the block is not read.
             if too_slow(self.took, self.at, self.slow_base) {
                 self.stopped = Some(Plain::TooSlow);
             }
-            if ended_at.duration_since(started) > STEP_TIME {
+            if ended_at.saturating_sub(started) > STEP_TIME {
                 break;
             }
         }
@@ -719,10 +835,11 @@ impl<'a> Job<'a> {
             return Ok(());
         };
         let offset = self.at + (line.len() - command.len());
+        let syntax = syntaxes.syntaxes().get(self.syntax).ok_or(Unparsed)?;
         read_line(
-            &mut ParseState::new(self.syntax),
+            &mut ParseState::new(syntax),
             &mut ScopeStack::new(),
-            (command, offset, self.text.len()),
+            (command, offset, self.source.text.len()),
             syntaxes,
             classes,
             tokens,
@@ -799,14 +916,14 @@ mod tests {
     /// Reads all of `source`, as the thread would, on `now`'s clock.
     fn read_with(
         source: &CodeSource,
-        now: &dyn Fn() -> Instant,
+        now: &dyn Fn() -> Duration,
     ) -> Option<(Vec<Token>, Option<Plain>)> {
         let syntaxes = syntaxes()?;
-        let mut job = Job::new(source, &syntaxes)?;
+        let mut job = Job::new(source.clone(), &syntaxes)?;
         job.until = source.text.len();
         let (mut tokens, mut stopped) = (Vec::new(), None);
         while !job.idle() {
-            let (found, stop) = job.step(&syntaxes, &classes(), now);
+            let (found, stop) = job.step(&syntaxes, &classes(), now, CHUNK_LINES);
             tokens.extend(found);
             stopped = stop;
         }
@@ -815,17 +932,15 @@ mod tests {
 
     /// Reads all of `source` with time standing still: no time limit applies.
     fn read_all(source: &CodeSource) -> Option<(Vec<Token>, Option<Plain>)> {
-        let frozen = Instant::now();
-        read_with(source, &move || frozen)
+        read_with(source, &|| Duration::ZERO)
     }
 
     /// A clock that moves on by `tick` each time it is read.
-    fn ticking(tick: Duration) -> impl Fn() -> Instant {
-        let start = Instant::now();
+    fn ticking(tick: Duration) -> impl Fn() -> Duration {
         let reads = Cell::new(0_u32);
         move || {
             reads.set(reads.get() + 1);
-            start + tick * reads.get()
+            tick * reads.get()
         }
     }
 
@@ -1185,7 +1300,7 @@ mod tests {
         assert!(waited < Duration::from_millis(100), "{waited:?}");
         // Working, it goes on.
         let (start, deadline) = (clock.now(), Instant::now() + Duration::from_secs(20));
-        while clock.now().duration_since(start) < Duration::from_millis(20) {
+        while clock.now().saturating_sub(start) < Duration::from_millis(20) {
             assert!(Instant::now() < deadline, "the clock stands still");
         }
     }
@@ -1195,24 +1310,28 @@ mod tests {
         let text = "let x = 1;\n".repeat(CHUNK_LINES * 2 + 5);
         let rust = source("rust", &text);
         let syntaxes = syntaxes().expect("the grammars load");
-        let mut job = Job::new(&rust, &syntaxes).expect("a grammar");
-        let frozen = Instant::now();
-        let still = move || frozen;
+        let mut job = Job::new(rust.clone(), &syntaxes).expect("a grammar");
+        let still = || Duration::ZERO;
         // Up to what was asked.
         job.until = 15 * 11;
-        let (first, _) = job.step(&syntaxes, &classes(), &still);
+        let (first, _) = job.step(&syntaxes, &classes(), &still, CHUNK_LINES);
         assert_eq!(job.at, 15 * 11);
         assert!(job.idle());
         assert!(first.iter().all(|token| token.end <= 15 * 11));
         // At most CHUNK_LINES lines.
         job.until = text.len();
-        job.step(&syntaxes, &classes(), &still);
+        job.step(&syntaxes, &classes(), &still, CHUNK_LINES);
         assert_eq!(job.at, (15 + CHUNK_LINES) * 11);
         assert!(!job.idle());
         // A clock that moves 2 ms a read, read once at the start and twice a line: the step is
         // 16 ms in after the fourth line, past STEP_TIME, and stops there.
         let at = job.at;
-        job.step(&syntaxes, &classes(), &ticking(Duration::from_millis(2)));
+        job.step(
+            &syntaxes,
+            &classes(),
+            &ticking(Duration::from_millis(2)),
+            CHUNK_LINES,
+        );
         assert_eq!(job.at, at + 4 * 11);
     }
 
@@ -1221,10 +1340,15 @@ mod tests {
         let text = "let x = 1;\n".repeat(20);
         let rust = source("rust", &text);
         let syntaxes = syntaxes().expect("the grammars load");
-        let mut job = Job::new(&rust, &syntaxes).expect("a grammar");
+        let mut job = Job::new(rust.clone(), &syntaxes).expect("a grammar");
         job.until = text.len();
         // 2.5 ms a read: 15 ms after three lines (not past STEP_TIME), 20 after four.
-        job.step(&syntaxes, &classes(), &ticking(Duration::from_micros(2500)));
+        job.step(
+            &syntaxes,
+            &classes(),
+            &ticking(Duration::from_micros(2500)),
+            CHUNK_LINES,
+        );
         assert_eq!(job.at, 4 * 11);
     }
 
@@ -1236,7 +1360,7 @@ mod tests {
         let long = source("rust", &"let x = 1;\n".repeat(1000));
         let syntaxes = syntaxes().expect("the grammars load");
         let job = |at, until| {
-            let mut job = Job::new(&long, &syntaxes).expect("a grammar");
+            let mut job = Job::new(long.clone(), &syntaxes).expect("a grammar");
             job.at = at;
             job.until = until;
             job
@@ -1261,7 +1385,7 @@ mod tests {
             },
             text: "x".to_owned(),
         };
-        assert!(Job::new(&unknown, &syntaxes).is_none());
+        assert!(Job::new(unknown.clone(), &syntaxes).is_none());
     }
 
     #[test]
@@ -1291,6 +1415,59 @@ mod tests {
         affected.sort_unstable();
         affected.dedup();
         affected
+    }
+
+    #[test]
+    fn without_a_thread_the_same_colours_come_a_step_at_a_time() {
+        let long = "x".repeat(MAX_LINE_BYTES + 1);
+        let markdown = format!(
+            "```rust\nfn a() {{}}\n// b\nlet c = \"d\";\n```\n\n```console\n$ ls -l\nout\n```\n\n\
+             ```nonesuch\nx\n```\n\n```toml\na = 1\n{long}\nb = 2\n```\n"
+        );
+        let doc = galley_core::load(markdown.as_bytes());
+        let paints = crate::paint::paint_document(&doc);
+        let made = || {
+            let mut made = Highlighting::new(code_sources(&doc), &paints, true);
+            made.slow_base = UNHURRIED;
+            made.want_all();
+            made
+        };
+        let mut threaded = made();
+        assert!(!threaded.has_work());
+        assert_eq!(threaded.work(&mut |_| true), Vec::<usize>::new());
+        threaded.dispatch();
+        let expected = settle(&mut threaded);
+
+        // As much as it likes, and one step each time.
+        for go_on in [true, false] {
+            let mut here = made().without_thread();
+            assert!(!here.dispatch(), "no thread is started");
+            let (mut affected, mut steps, mut calls) = (Vec::new(), Vec::new(), 0);
+            while here.has_work() {
+                calls += 1;
+                assert!(calls < 100, "it never ends");
+                let before = steps.len();
+                affected.extend(here.work(&mut |step| {
+                    steps.push(step);
+                    go_on
+                }));
+                assert!(
+                    go_on || steps.len() <= before + 1,
+                    "it went on when told not to"
+                );
+            }
+            affected.sort_unstable();
+            affected.dedup();
+            assert_eq!(affected, expected);
+            assert_eq!(here.counts(), threaded.counts());
+            for id in threaded.blocks.keys() {
+                assert_eq!(here.table().tokens(*id), threaded.table().tokens(*id));
+            }
+            assert_eq!(steps.first(), Some(&Step::Grammars));
+            let firsts = steps.iter().filter(|step| **step == Step::First).count();
+            assert_eq!((firsts, calls == 1), (3, go_on));
+            assert!(here.thread.is_none());
+        }
     }
 
     #[test]

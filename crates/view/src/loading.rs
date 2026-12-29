@@ -51,14 +51,20 @@ pub fn nothing() -> Loaded {
 /// When the file cannot be read.
 pub fn load(path: &Path) -> Result<Loaded, LoadError> {
     let bytes = std::fs::read(path).map_err(|error| LoadError::Read(error.kind()))?;
-    let doc = galley_core::load(&bytes);
+    Ok(loaded(&bytes))
+}
+
+/// The same for what was read already.
+#[must_use]
+pub fn loaded(bytes: &[u8]) -> Loaded {
+    let doc = galley_core::load(bytes);
     let paints = crate::paint::paint_document(&doc);
     let anchors = crate::paint::anchor_leaves(&doc);
     let details = crate::paint::details_open(&doc);
     let images = crate::paint::image_infos(&doc);
     let code = crate::highlight::code_sources(&doc);
     let code_texts = crate::copying::code_texts(&doc);
-    Ok(Loaded {
+    Loaded {
         paints,
         anchors,
         details,
@@ -66,5 +72,5 @@ pub fn load(path: &Path) -> Result<Loaded, LoadError> {
         code,
         code_texts,
         lines: crate::keeping::Lines::of(&doc),
-    })
+    }
 }

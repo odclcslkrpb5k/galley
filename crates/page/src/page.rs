@@ -376,11 +376,6 @@ pub struct Page {
     view: Size,
     /// The number of the newest layout by threads: those before it stop.
     epoch: Arc<AtomicU64>,
-    /// The toolkit calls `layout` with all the room, and if the page is higher than that at once again
-    /// with less, for the scrollbar. This is the width of the first call when a second is to come.
-    halfway: Option<i32>,
-    /// What the scrollbar took of the width last time.
-    bar: i32,
     wheel_zoom: WheelZoom,
 
     /// The fonts for the text of drawings, known once there are fonts at all.
@@ -451,8 +446,6 @@ impl Page {
             look: None,
             view: Size::new(0, 0),
             epoch: Arc::default(),
-            halfway: None,
-            bar: 0,
             wheel_zoom: WheelZoom::default(),
             fonts,
             maker: Maker::default(),
@@ -1348,28 +1341,13 @@ impl Page {
         if self.opened.path.is_none() {
             self.lay_welcome(look, text);
         }
-        let first = self.halfway.take();
-        if self.shown.laid_for.is_none() && first.is_none() {
-            // Estimates, to know whether a scrollbar will come.
+        // The toolkit gives all the room first, and at once again with less if the page is higher than
+        // that. Of a long page the first would be thrown away. Only the very first time is it certain
+        // that there is no scrollbar yet: one that is there is kept, and nothing is asked twice.
+        if self.look.is_none() {
             self.view = cx.size;
             self.start(look);
-        }
-        if let Some(width) = first {
-            self.bar = width - cx.size.w();
-        } else {
-            // A first layout that a second is certain to follow would be thrown away: when the page is
-            // far too high, or was laid out beside the scrollbar and still is too high.
-            let beside = (
-                look.width - i64::from(self.bar),
-                text.generation(),
-                self.opened.zoom.to_bits(),
-            );
-            let height = i64::from(cx.size.h());
-            let is_certain = self.length() > SURELY_LONGER * height
-                || (self.shown.laid_for == Some(beside) && self.length() > height);
-            if is_certain {
-                self.view = cx.size;
-                self.halfway = Some(cx.size.w());
+            if self.length() > SURELY_LONGER * i64::from(cx.size.h()) {
                 return Response::none();
             }
         }
@@ -1388,10 +1366,6 @@ impl Page {
             self.view = cx.size;
             self.shown.laid_for = Some(content);
             self.lay_anew(look, spot, text);
-        }
-        // What the toolkit asks of `scroll` next, to decide about the second call.
-        if first.is_none() && self.length() > i64::from(self.view.h()) {
-            self.halfway = Some(cx.size.w());
         }
         Response::none().redraw()
     }

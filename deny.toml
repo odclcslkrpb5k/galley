@@ -60,4 +60,6 @@ allow-git = [
     "https://github.com/odclcslkrpb5k/paranoid-ui",
     "https://github.com/odclcslkrpb5k/paranoid-codecs",
     "https://github.com/odclcslkrpb5k/paranoid-dbus",
+    # The lock of crates/forme.
+    "https://github.com/odclcslkrpb5k/paranoid-sandbox",
 ]

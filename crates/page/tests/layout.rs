@@ -217,6 +217,9 @@ fn alone_it_asks_for_images_and_draws_them() {
             .update_view(shown.page, Page::after_frame)
             .expect("the page is there");
         for news in shown.ui.take_messages() {
+            if matches!(news, News::Laid) {
+                continue;
+            }
             let News::WantImage(image, source) = news else {
                 panic!("something else: {news:?}");
             };
@@ -259,7 +262,9 @@ impl Shown {
     fn event(&mut self, event: Event) -> Vec<News> {
         self.ui.event(event);
         self.ui.layout(SIZE);
-        self.ui.take_messages()
+        let mut news = self.ui.take_messages();
+        news.retain(|news| !matches!(news, News::Laid));
+        news
     }
 
     fn key(&mut self, key: Key, held: Modifiers) -> Vec<News> {

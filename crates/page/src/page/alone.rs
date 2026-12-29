@@ -147,18 +147,7 @@ fn address(target: &Target) -> Option<String> {
         Target::Leaf(_) | Target::Missing(_) => None,
         Target::Uri(uri) => Some(uri.clone()),
         Target::Relative { path, fragment } => {
-            let mut address = String::with_capacity(path.len());
-            for character in path.chars() {
-                // The path was decoded when it was read, so what would mean something else in an
-                // address is written as it must have been.
-                match character {
-                    '%' => address.push_str("%25"),
-                    '#' => address.push_str("%23"),
-                    '?' => address.push_str("%3F"),
-                    ' ' => address.push_str("%20"),
-                    other => address.push(other),
-                }
-            }
+            let mut address = links::written(path);
             if let Some(fragment) = fragment {
                 address.push('#');
                 address.push_str(fragment);

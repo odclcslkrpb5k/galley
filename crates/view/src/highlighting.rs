@@ -188,6 +188,15 @@ struct Reply {
     stopped: Option<Plain>,
 }
 
+/// For a program that will be locked in: does now what may be done only once and asks the system for
+/// something. The regex engine counts the processors when the first pattern is made, for which it
+/// reads a file; the lock would end the program there (2026-12-28).
+pub fn before_the_lock() {
+    let pattern = syntect::parsing::Regex::new("a".to_owned());
+    // What it finds is of no interest, but the pattern is made only when something is looked for.
+    std::hint::black_box(pattern.is_match("a"));
+}
+
 /// What `Highlighting::work` has just done. They cost very different amounts of time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {

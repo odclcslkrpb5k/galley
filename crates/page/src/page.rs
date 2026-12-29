@@ -1315,6 +1315,11 @@ impl Page {
         first_paint_of(&self.shown.document.paints, leaf.index())
     }
 
+    /// Goes to a heading or anchor, by the name that addresses have for it.
+    pub fn go_to_heading(&mut self, name: &str) -> Response<News> {
+        self.go_to_anchor(name)
+    }
+
     fn go_to_anchor(&mut self, name: &str) -> Response<News> {
         match self.anchor(name) {
             Some(paint) => self.reveal(paint),
@@ -1628,7 +1633,16 @@ fn news_of(got: Got) -> News {
 
 impl<M: From<News> + 'static> View<M> for Page {
     fn layout(&mut self, cx: &Context<'_>, text: &mut Measure<'_>) -> Response<M> {
-        self.lay_out(cx, text).map(M::from)
+        if !self.opened.alone {
+            return self.lay_out(cx, text).map(M::from);
+        }
+        // The page is the host's, with its colour; the text on it is ours, for a light or a dark one.
+        if self.opened.colors.page != cx.theme.view {
+            // What it asks for is the layout that comes now.
+            drop(self.recolor(Colors::on(cx.theme.view)));
+        }
+        let response = self.lay_out(cx, text).message(News::Laid);
+        response.map(M::from)
     }
 
     fn scroll(&self) -> Scroll {

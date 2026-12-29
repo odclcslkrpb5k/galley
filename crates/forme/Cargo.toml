@@ -1,0 +1,18 @@
+[package]
+name = "galley-forme"
+description = "Galley's page in the window of another program, locked in (docs/chase-plan.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+galley-core.workspace = true
+galley-page.workspace = true
+galley-view.workspace = true
+paranoid-ui.workspace = true
+paranoid-ui-forme-program.workspace = true
+
+[lints]
+workspace = true

@@ -58,6 +58,23 @@ pub fn resolve_path(document: &Path, link: &str, is_repository: &dyn Fn(&Path) -
     }
 }
 
+/// A path that was decoded when it was read (`%20` as a space) as an address again.
+#[must_use]
+pub fn written(path: &str) -> String {
+    let mut address = String::with_capacity(path.len());
+    for character in path.chars() {
+        // Only what would mean something else in an address.
+        match character {
+            '%' => address.push_str("%25"),
+            '#' => address.push_str("%23"),
+            '?' => address.push_str("%3F"),
+            ' ' => address.push_str("%20"),
+            other => address.push(other),
+        }
+    }
+    address
+}
+
 /// `a/./b/../c` as `a/c`, without asking the file system (a `..` past the start of a relative
 /// path is kept; past `/`, dropped).
 fn normalise(path: &Path) -> PathBuf {

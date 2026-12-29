@@ -204,7 +204,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -359,6 +359,17 @@ dependencies = [
  "comrak",
  "html5gum",
  "proptest",
+]
+
+[[package]]
+name = "galley-forme"
+version = "0.1.0"
+dependencies = [
+ "galley-core",
+ "galley-page",
+ "galley-view",
+ "paranoid-ui",
+ "paranoid-ui-forme-program",
 ]
 
 [[package]]
@@ -527,7 +538,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -976,6 +987,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "paranoid-sandbox"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=2303eb57c611d042096607443e89d0047c8a711a#2303eb57c611d042096607443e89d0047c8a711a"
+
+[[package]]
 name = "paranoid-svg"
 version = "0.1.0"
 source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
@@ -1011,6 +1027,21 @@ dependencies = [
 name = "paranoid-ui-base"
 version = "0.1.0"
 source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=76085a538436bc7f55f8f140fa97ce0b18b27085#76085a538436bc7f55f8f140fa97ce0b18b27085"
+
+[[package]]
+name = "paranoid-ui-forme"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=76085a538436bc7f55f8f140fa97ce0b18b27085#76085a538436bc7f55f8f140fa97ce0b18b27085"
+
+[[package]]
+name = "paranoid-ui-forme-program"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-ui?rev=76085a538436bc7f55f8f140fa97ce0b18b27085#76085a538436bc7f55f8f140fa97ce0b18b27085"
+dependencies = [
+ "paranoid-sandbox",
+ "paranoid-ui",
+ "paranoid-ui-forme",
+]
 
 [[package]]
 name = "paranoid-ui-image"
@@ -1316,7 +1347,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1373,7 +1404,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1624,7 +1655,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1849,7 +1880,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

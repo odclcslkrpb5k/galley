@@ -40,6 +40,8 @@ pub enum News {
     Told(String),
     /// The page shows this notice now.
     Noticed(String),
+    /// A page that is `alone` was laid out: something else may be in sight, or there may be work.
+    Laid,
     /// A page that is `alone` needs an image's file: for `Page::take_image`.
     WantImage(ImageId, ImageSource),
     /// A page that is `alone`: a link out of the document was followed. Its address is as in the file.

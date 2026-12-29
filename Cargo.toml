@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/view", "crates/app", "crates/page", "crates/next", "crates/lint-canary"]
+members = ["crates/core", "crates/view", "crates/app", "crates/page", "crates/next", "crates/forme", "crates/lint-canary"]
 # The lint canary fails to compile by design; only scripts/lint-canary builds it.
-default-members = ["crates/core", "crates/view", "crates/app", "crates/page", "crates/next"]
+default-members = ["crates/core", "crates/view", "crates/app", "crates/page", "crates/next", "crates/forme"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ pangocairo = "0.22.9"
 rustix = { version = "1.1.6", default-features = false, features = ["std", "event", "fs"] }
 # The user's own toolkit, for the trial in crates/next only (docs/paranoid-ui-plan.md).
 paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "76085a538436bc7f55f8f140fa97ce0b18b27085" }
+paranoid-ui-forme-program = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "76085a538436bc7f55f8f140fa97ce0b18b27085" }
 thiserror = "2.0.21"
 # Remote images (docs/plan.md §4.6): a small blocking HTTP client on worker threads, TLS by
 # rustls with ring, certificates checked against the system's store (no bundled roots).

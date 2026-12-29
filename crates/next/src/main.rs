@@ -144,7 +144,11 @@ impl From<News> for Message {
             News::Told(what) => Self::Told(what),
             News::Noticed(notice) => Self::Noticed(notice),
             // Those of a page that is alone, which this one is not.
-            News::WantImage(..) | News::Follow(_) | News::Under(_) | News::Moved { .. } => {
+            News::Laid
+            | News::WantImage(..)
+            | News::Follow(_)
+            | News::Under(_)
+            | News::Moved { .. } => {
                 Self::Told("the page asked for something that this window does not do".to_owned())
             }
             News::Menu(_, choices) => Self::Menu(choices),

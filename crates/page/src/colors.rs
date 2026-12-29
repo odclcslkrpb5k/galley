@@ -36,6 +36,14 @@ impl Colors {
         }
     }
 
+    /// Those for a page of another colour: light text if that is dark.
+    pub(crate) fn on(page: Color) -> Self {
+        Self {
+            page,
+            ..Self::new(page.luma() < 128)
+        }
+    }
+
     /// The ink on the page at `percent` opacity.
     #[must_use]
     pub fn faint(self, percent: u16) -> Color {

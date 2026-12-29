@@ -6,7 +6,7 @@ use galley_view::paint::{AttrKind, TextAttr};
 use paranoid_ui::{Measure, Response};
 
 use super::{Look, Page};
-use crate::Message;
+use crate::news::News;
 use crate::typeset::Laid;
 
 /// A match is scrolled to unless it is between these parts of the view's height; then it goes to
@@ -30,12 +30,12 @@ pub(super) struct Finding {
 }
 
 impl Page {
-    pub(crate) fn is_finding(&self) -> bool {
+    pub fn is_finding(&self) -> bool {
         self.finding.is_open
     }
 
     /// Opens the search from the top of the view on, with the query it had.
-    pub(crate) fn open_find(&mut self) -> Response<Message> {
+    pub fn open_find(&mut self) -> Response<News> {
         if self.finding.is_open {
             return Response::none();
         }
@@ -44,19 +44,19 @@ impl Page {
         self.search(true)
     }
 
-    pub(crate) fn close_find(&mut self) -> Response<Message> {
+    pub fn close_find(&mut self) -> Response<News> {
         self.finding.is_open = false;
         self.finding.index = None;
         self.search(false)
     }
 
-    pub(crate) fn find(&mut self, query: String) -> Response<Message> {
+    pub fn find(&mut self, query: String) -> Response<News> {
         self.finding.query = query;
         self.search(true)
     }
 
     /// The next match, or with -1 the one before.
-    pub(crate) fn find_step(&mut self, step: isize) -> Response<Message> {
+    pub fn find_step(&mut self, step: isize) -> Response<News> {
         let finding = &mut self.finding;
         finding.current = finding::stepped(finding.found.len(), finding.current, step);
         if let Some(at) = finding
@@ -69,7 +69,7 @@ impl Page {
     }
 
     /// What the bar says: "3 of 17". Nothing while it is closed.
-    pub(crate) fn found(&self) -> String {
+    pub fn found(&self) -> String {
         let finding = &self.finding;
         match (finding.current, finding.found.len()) {
             _ if finding.query.is_empty() || !finding.is_open => String::new(),
@@ -86,7 +86,7 @@ impl Page {
         drop(self.search(false));
     }
 
-    fn search(&mut self, scroll: bool) -> Response<Message> {
+    fn search(&mut self, scroll: bool) -> Response<News> {
         let finding = &mut self.finding;
         finding.found = if finding.is_open && !finding.query.is_empty() {
             let index = finding
@@ -100,7 +100,7 @@ impl Page {
         self.show_matches(scroll)
     }
 
-    fn show_matches(&mut self, scroll: bool) -> Response<Message> {
+    fn show_matches(&mut self, scroll: bool) -> Response<News> {
         let marks = finding::marks(&self.finding.found, self.finding.current);
         for leaf in finding::changed(&self.finding.marks, &marks) {
             self.shown.near.remove(&leaf);

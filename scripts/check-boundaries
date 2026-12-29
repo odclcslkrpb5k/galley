@@ -12,11 +12,11 @@ for manifest in crates/*/Cargo.toml; do
   fi
 done
 
-# confined NAME ALLOWED: the crate NAME is used only in files under ALLOWED. comrak lives in one
+# confined NAME ALLOWED [ALSO]: the crate NAME is used only in files under ALLOWED, or ALSO. comrak lives in one
 # private module of core (cargo-deny refuses a direct dependency from any other crate, but cannot
 # see core re-exporting comrak types; this can); syntect and its grammars in the highlighter.
 confined() {
-  local name=$1 allowed=$2 status=0 matches code_matches file
+  local name=$1 allowed=$2 also=${3:-$2} status=0 matches code_matches file
   # grep exits 1 for no match, which is the passing case; 2 is an error and must fail.
   matches=$(grep -rnw "$name" crates/*/src) || status=$?
   if ((status > 1)); then
@@ -26,8 +26,8 @@ confined() {
   # Code only: a comment may name it (for example "no comrak here").
   code_matches=$(grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' <<<"$matches" || true)
   while read -r file; do
-    if [[ -n "$file" && "$file" != "$allowed"* ]]; then
-      echo "boundaries: $file uses $name; only $allowed may" >&2
+    if [[ -n "$file" && "$file" != "$allowed"* && "$file" != "$also"* ]]; then
+      echo "boundaries: $file uses $name; only ${*:2} may" >&2
       fail=1
     fi
   done < <(cut -d: -f1 <<<"$code_matches" | sort -u)
@@ -36,7 +36,7 @@ confined comrak crates/core/src/parse/
 confined syntect crates/view/src/highlighting.rs
 confined two_face crates/view/src/highlighting.rs
 # The trial's toolkit stays in the trial (docs/paranoid-ui-plan.md).
-confined paranoid_ui crates/next/
+confined paranoid_ui crates/next/ crates/page/
 
 # One `unsafe` exception in the program: main.rs sets GTK's renderer through the environment
 # (docs/plan.md §4.4). `unsafe_code` is deny, so any other unsafe needs its own lint exception;
@@ -61,7 +61,7 @@ fi
 # dependency (cargo-deny sees only direct ones). The app must, or this looks for the wrong names.
 toolkit='^(gtk4|gdk4|gsk4|gio|glib|gobject|graphene|pango|pangocairo|cairo|gdk-pixbuf)(-|$)'
 toolkit_crates() { cargo tree --locked -p "$1" -e normal --prefix none --format '{p}' | cut -d' ' -f1 | sort -u; }
-for library in galley-core galley-view galley-next; do
+for library in galley-core galley-view galley-page galley-next; do
   tree=$(toolkit_crates "$library")
   if found=$(grep -E "$toolkit" <<<"$tree"); then
     echo "boundaries: $library must not depend on the toolkit; it links:" $found >&2

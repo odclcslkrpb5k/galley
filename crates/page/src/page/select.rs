@@ -7,8 +7,8 @@ use galley_view::copying::{self, Place};
 use paranoid_ui::{Context, Image, Modifiers, Painter, Point, Rect, Response, Size};
 
 use super::{Page, SCROLL};
-use crate::Message;
 use crate::colors::Colors;
+use crate::news::News;
 use crate::typeset::{Laid, moved};
 
 /// While the pointer is held above or below the view, it scrolls this often.
@@ -96,12 +96,7 @@ impl Page {
         )
     }
 
-    pub(super) fn press_text(
-        &mut self,
-        at: Point,
-        held: Modifiers,
-        count: u8,
-    ) -> Response<Message> {
+    pub(super) fn press_text(&mut self, at: Point, held: Modifiers, count: u8) -> Response<News> {
         let Some(place) = self.place_at(at) else {
             return Response::none();
         };
@@ -138,7 +133,7 @@ impl Page {
     }
 
     /// The pointer moved with the button down.
-    pub(super) fn drag_text(&mut self, cx: &Context<'_>, at: Point) -> Response<Message> {
+    pub(super) fn drag_text(&mut self, cx: &Context<'_>, at: Point) -> Response<News> {
         let Some(dragging) = &self.shown.selecting.dragging else {
             return Response::none();
         };
@@ -171,7 +166,7 @@ impl Page {
     }
 
     /// The pointer is still held above or below the view.
-    pub(super) fn drag_on(&mut self, cx: &Context<'_>) -> Response<Message> {
+    pub(super) fn drag_on(&mut self, cx: &Context<'_>) -> Response<News> {
         let Some(at) = cx
             .pointer
             .filter(|_| self.shown.selecting.dragging.is_some())
@@ -190,13 +185,13 @@ impl Page {
     }
 
     /// The button came up. What is selected can be pasted with the middle button.
-    pub(super) fn release_text(&mut self) -> Response<Message> {
+    pub(super) fn release_text(&mut self) -> Response<News> {
         if self.shown.selecting.dragging.take().is_none() {
             return Response::none();
         }
         let response = Response::none().stop_timer(SCROLL);
         match self.selected_text() {
-            Some(text) => response.message(Message::Selected(text)),
+            Some(text) => response.message(News::Selected(text)),
             None => response,
         }
     }
@@ -206,16 +201,16 @@ impl Page {
     }
 
     /// Takes the selection away. Returns whether there was one.
-    pub(crate) fn unselect(&mut self) -> bool {
+    pub fn unselect(&mut self) -> bool {
         self.shown.selecting.selected.take().is_some()
     }
 
-    pub(super) fn select_all(&mut self) -> Response<Message> {
+    pub(super) fn select_all(&mut self) -> Response<News> {
         self.select((Place::START, Place::END));
         Response::none().redraw()
     }
 
-    pub(crate) fn selected_text(&self) -> Option<String> {
+    pub fn selected_text(&self) -> Option<String> {
         let (from, to) = self.shown.selecting.selected?;
         let shown = |leaf| self.is_shown(leaf);
         let text = copying::selected_text(&self.shown.document.paints, from, to, &shown);

@@ -10,7 +10,7 @@ use paranoid_ui::{Proxy, UiError};
 
 use crate::Message;
 use crate::output::print_line;
-use crate::page::{Counts, Page, REFRESH};
+use galley_page::{Counts, Page, REFRESH};
 
 /// How often to look whether the report can be made, and how long after an action at least: its
 /// effect has been drawn by then.

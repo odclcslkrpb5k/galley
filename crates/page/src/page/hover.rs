@@ -13,7 +13,7 @@ use galley_view::paint::Target;
 use paranoid_ui::{Color, Painter, Point, Pointer, Rect, Response, RichText, Size};
 
 use super::{COPIED, Hit, Look, Page};
-use crate::Message;
+use crate::news::News;
 use crate::typeset::{px, seen_from};
 
 /// The copy button's size and its distance from the block's edges, in em, as in the GTK version.
@@ -26,7 +26,7 @@ const COPIED_FOR: Duration = Duration::from_millis(1500);
 const MOST_NOTED: usize = 500;
 
 /// The menu's item for what is selected.
-pub(crate) const COPY_SELECTED: &str = "Copy";
+pub const COPY_SELECTED: &str = "Copy";
 
 /// What the pointer is over.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub(super) struct Hover {
 
 impl Page {
     /// The pointer moved without a button, or something else came under it, or it left.
-    pub(super) fn hover(&mut self, at: Option<Point>) -> Response<Message> {
+    pub(super) fn hover(&mut self, at: Option<Point>) -> Response<News> {
         let hover = at.map_or_else(Hover::default, |at| Hover {
             code: self.code_at(at),
             link: match self.hit(at) {
@@ -133,7 +133,7 @@ impl Page {
     }
 
     /// The middle of the first button there is, for the probe.
-    pub(crate) fn first_button(&self) -> Option<Point> {
+    pub fn first_button(&self) -> Option<Point> {
         let blocks = self
             .shown
             .code_blocks
@@ -146,7 +146,7 @@ impl Page {
         ))
     }
 
-    pub(super) fn copy_code(&mut self, block: CodeBlockId) -> Response<Message> {
+    pub(super) fn copy_code(&mut self, block: CodeBlockId) -> Response<News> {
         let Some(text) = copying::block_text(&self.shown.code_texts, block) else {
             return Response::none();
         };
@@ -154,7 +154,7 @@ impl Page {
         Response::none()
             .redraw()
             .timer(COPIED, COPIED_FOR)
-            .message(Message::Copy(text))
+            .message(News::Copy(text))
     }
 
     pub(super) fn paint_button(&self, look: Look, painter: &mut Painter<'_>) {
@@ -249,7 +249,7 @@ impl Page {
     // The menu.
 
     /// What the menu offers at a point: what is selected, then what is there.
-    pub(crate) fn choices(&self, at: Point) -> Vec<Choice> {
+    pub fn choices(&self, at: Point) -> Vec<Choice> {
         let document = self.opened.path.as_deref();
         let selected = self.selected_text().map(|text| Choice {
             label: COPY_SELECTED,

@@ -1,0 +1,16 @@
+[package]
+name = "galley-page"
+description = "Galley's page on paranoid-ui, for a window of ours or inside another program (docs/chase-plan.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+galley-core.workspace = true
+galley-view.workspace = true
+paranoid-ui.workspace = true
+
+[lints]
+workspace = true

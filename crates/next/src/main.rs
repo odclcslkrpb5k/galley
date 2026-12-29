@@ -4,15 +4,10 @@
 //! probe's options that it has nothing for.
 
 mod bar;
-mod colors;
 mod desktop;
 mod output;
 mod outside;
-mod page;
-mod pictures;
 mod probe;
-mod tops;
-mod typeset;
 mod watch;
 
 use std::ffi::OsString;
@@ -23,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bar::Bar;
-use colors::Colors;
+use galley_page::{AllLaid, COPY_SELECTED, Colors, Made, News, Opened, Page, Tell};
 use galley_view::args::{self, Args, Mode, ProbeArgs, Theme};
 use galley_view::copying::{COPY_DOCUMENT, Choice};
 use galley_view::loading::{LoadError, Loaded, load};
@@ -31,13 +26,11 @@ use galley_view::navigation::Action;
 use galley_view::threads;
 use output::{print_line, report_error};
 use outside::Outside;
-use page::{AllLaid, Opened, Page};
 use paranoid_ui::{
     App, FileAnswer, FileDialog, FileEvent, FileRequest, FrameNews, Id, Key, Launch, LaunchToken,
     Menu, MenuItem, Modifiers, MouseButton, Offer, Options, Program, Proxy, Response, RunError,
     Size, UiError, Want, Window, WindowId, run, theme,
 };
-use pictures::Made;
 use probe::{Frames, Report, say};
 use watch::Reread;
 
@@ -124,7 +117,43 @@ enum Message {
     Probe,
     /// The clipboard's text, for the probe.
     Pasted(Option<String>),
+    /// The page shows this notice now.
+    Noticed(String),
     Close,
+}
+
+impl From<News> for Message {
+    fn from(news: News) -> Self {
+        match news {
+            News::AllLaid(laid) => Self::AllLaid(laid),
+            News::Made(made) => Self::Made(made),
+            News::ReachedEnd => Self::ReachedEnd,
+            News::Reload => Self::Reload,
+            News::Open(files) => Self::Open(files),
+            News::OpenFile {
+                path,
+                fragment,
+                zoom,
+            } => Self::OpenFile {
+                path,
+                fragment,
+                zoom,
+            },
+            News::OtherFile(path) => Self::Outside(Outside::File(path)),
+            News::Uri(uri) => Self::Outside(Outside::Uri(uri)),
+            News::Told(what) => Self::Told(what),
+            News::Noticed(notice) => Self::Noticed(notice),
+            News::Menu(choices) => Self::Menu(choices),
+            News::Copy(text) => Self::Copy(text),
+            News::Selected(text) => Self::Selected(text),
+            News::Close => Self::Close,
+        }
+    }
+}
+
+/// How the page's threads reach `update`.
+fn teller(proxy: Proxy<Message>) -> Tell {
+    Arc::new(move |news| proxy.send(news.into()).is_ok())
 }
 
 /// How far the program has come.
@@ -190,9 +219,10 @@ impl Viewer {
     fn change(
         &self,
         program: &mut Program<Message>,
-        change: impl FnOnce(&mut Page) -> Response<Message>,
+        change: impl FnOnce(&mut Page) -> Response<News>,
     ) -> Result<(), UiError> {
-        self.page(program)?.update_view(self.page, change)
+        self.page(program)?
+            .update_view(self.page, |page| change(page).map(Message::from))
     }
 
     /// The file was saved, or is gone.
@@ -227,7 +257,7 @@ impl Viewer {
                 self.loader_wait = self.started.elapsed().saturating_sub(self.loader_wait);
                 let (opened, proxy) = (self.opened(), program.proxy());
                 self.change(program, |page| {
-                    *page = Page::new(loaded, opened, proxy);
+                    *page = Page::new(loaded, opened, teller(proxy));
                     Response::none().layout()
                 })
             }
@@ -606,7 +636,7 @@ impl Viewer {
         let has_choices = !choices.is_empty();
         for Choice { label, text } in choices {
             let item = MenuItem::new(label, Message::Copy(text));
-            let is_selection = label == page::COPY_SELECTED;
+            let is_selection = label == COPY_SELECTED;
             menu = menu.item(if is_selection {
                 item.shortcut("Ctrl+C")
             } else {
@@ -652,7 +682,7 @@ impl Viewer {
     fn find(
         &self,
         program: &mut Program<Message>,
-        change: impl FnOnce(&mut Page) -> Response<Message>,
+        change: impl FnOnce(&mut Page) -> Response<News>,
     ) -> Result<(), UiError> {
         self.change(program, change)?;
         let ui = self.page(program)?;
@@ -662,15 +692,25 @@ impl Viewer {
 
     // Other programs.
 
-    fn open_outside(&mut self, program: &mut Program<Message>, what: Outside) {
+    fn open_outside(
+        &mut self,
+        program: &mut Program<Message>,
+        what: Outside,
+    ) -> Result<(), UiError> {
+        if let Outside::File(path) = &what
+            && let Err(why) = outside::check(path)
+        {
+            return self.tell(program, why.to_string());
+        }
         // The probe opens nothing.
         if let Some(report) = &mut self.report {
             report.opened = Some(what.to_string());
-            return;
+            return Ok(());
         }
         program.launch(Launch::new(what.to_string()), move |token| {
             Message::StartOutside(token, what)
         });
+        Ok(())
     }
 
     fn open_other(&mut self, program: &mut Program<Message>, other: Other) {
@@ -804,7 +844,7 @@ fn window_key(key: Key, held: Modifiers) -> Message {
     if only_ctrl && matches!(key, Key::Char('o' | 'O')) {
         return Message::Ask;
     }
-    match page::action(key, held) {
+    match galley_page::action(key, held) {
         Some(Action::Find) => Message::OpenFind,
         Some(Action::FindNext) => Message::FindStep(1),
         Some(Action::FindPrevious) => Message::FindStep(-1),
@@ -873,21 +913,20 @@ impl App for Viewer {
             Message::Loaded(parcel) => self.take_first(program, &parcel),
             Message::Ask => self.ask(program),
             Message::Asked(event) => self.asked(program, event),
-            Message::Outside(what) => {
-                self.open_outside(program, what);
+            Message::Noticed(notice) => {
+                report_error(notice);
                 Ok(())
             }
+            Message::Outside(what) => self.open_outside(program, what),
             Message::StartOutside(token, what) => {
                 start_outside(program.proxy(), token, what);
                 Ok(())
             }
             Message::Told(what) => self.tell(program, what),
-            Message::Edit => {
-                if let Some(file) = self.file.clone() {
-                    self.open_outside(program, Outside::Editor(file));
-                }
-                Ok(())
-            }
+            Message::Edit => match self.file.clone() {
+                Some(file) => self.open_outside(program, Outside::Editor(file)),
+                None => Ok(()),
+            },
             Message::Menu(choices) => self.open_menu(program, choices),
             Message::Copy(text) => self.copy(program, text),
             Message::CopyDocument => self.copy_document(program),
@@ -989,7 +1028,7 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
         Some(path) => load(&path),
         None => Ok(galley_view::loading::nothing()),
     });
-    let icon = threads::start(|| pictures::drawing(ICON, ICON_SIZE));
+    let icon = threads::start(|| galley_page::drawing(ICON, ICON_SIZE));
     let is_dark = match args.theme {
         Theme::System => desktop::is_dark(),
         Theme::Light => false,
@@ -1040,7 +1079,7 @@ fn show(args: Args, started: Instant) -> Result<bool, RunError> {
             ui.on_key(|key, held| Some(window_key(key, held)));
             let root = ui.root();
             let bar = Bar::add(ui, root)?;
-            let page = ui.add_view(root, Page::new(loaded, opened, proxy), LEAST)?;
+            let page = ui.add_view(root, Page::new(loaded, opened, teller(proxy)), LEAST)?;
             ui.focus(page)?;
             Ok((page, bar))
         })?;

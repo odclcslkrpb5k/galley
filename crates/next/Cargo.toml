@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 galley-core.workspace = true
+galley-page.workspace = true
 galley-view.workspace = true
 paranoid-ui.workspace = true
 rustix.workspace = true

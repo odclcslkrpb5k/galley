@@ -1,0 +1,49 @@
+//! What the page has to tell the program that shows it.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use galley_view::copying::Choice;
+
+use crate::page::AllLaid;
+use crate::pictures::Made;
+
+/// Something that the page wants done, or that the program should know. The page neither opens nor
+/// writes anything itself.
+#[derive(Debug, Clone)]
+pub enum News {
+    /// Threads have laid out the whole document: for `Page::take`.
+    AllLaid(AllLaid),
+    /// A picture was made in the size it is drawn at: for `Page::take_picture`.
+    Made(Made),
+    /// The benchmark's scrolling is at the end.
+    ReachedEnd,
+    /// The reader asks for the file to be read again.
+    Reload,
+    /// Files were dropped here, to be shown.
+    Open(Vec<PathBuf>),
+    /// A link to another Markdown file was followed.
+    OpenFile {
+        path: PathBuf,
+        fragment: Option<String>,
+        zoom: f64,
+    },
+    /// A link to a file of another kind was followed. Nobody has looked yet whether it is there, or
+    /// safe to open.
+    OtherFile(PathBuf),
+    /// A link out of this machine was followed.
+    Uri(String),
+    /// Something to tell the reader, for `Page::show_notice`.
+    Told(String),
+    /// The page shows this notice now.
+    Noticed(String),
+    /// A menu was asked for; it can copy these.
+    Menu(Vec<Choice>),
+    Copy(String),
+    /// Text was selected: the middle button pastes it.
+    Selected(String),
+    Close,
+}
+
+/// Tells the program something from another thread. False once the program has ended.
+pub type Tell = Arc<dyn Fn(News) -> bool + Send + Sync>;

@@ -10,9 +10,9 @@ use galley_core::units::ImageId;
 use galley_view::image::MAX_SIDE;
 use galley_view::images::{self, Decoded, ImageError, examine};
 use galley_view::threads::{self, contained};
-use paranoid_ui::{DrawingFonts, Image, ImageFile, ImageFormat, NoFonts, Proxy, Size};
+use paranoid_ui::{DrawingFonts, Image, ImageFile, ImageFormat, NoFonts, Size};
 
-use crate::Message;
+use crate::news::{News, Tell};
 use crate::typeset::px;
 
 /// Most pixels a picture is made in: more is left a box (its page asks for a giant one).
@@ -82,7 +82,8 @@ fn read(bytes: &[u8], fonts: &Arc<DrawingFonts>) -> Result<Decoded<Picture>, Ima
 }
 
 /// A drawing of our own, which has no text, in a size.
-pub(crate) fn drawing(file: &[u8], size: Size) -> Option<Image> {
+#[must_use]
+pub fn drawing(file: &[u8], size: Size) -> Option<Image> {
     let image = ImageFile::new(file).ok()?.read(size, &NoFonts).ok()?.image;
     if image.size() == size {
         Some(image)
@@ -163,7 +164,7 @@ fn stretched(image: &Image, size: Size) -> Option<Image> {
 
 /// A picture made in the size it is drawn at; `None` if it cannot be.
 #[derive(Debug, Clone)]
-pub(crate) struct Made {
+pub struct Made {
     pub(crate) id: ImageId,
     pub(crate) size: Size,
     pub(crate) image: Option<Arc<Image>>,
@@ -183,17 +184,11 @@ pub(crate) struct Maker {
 
 impl Maker {
     /// Asks for a picture in a size. False if the thread is gone.
-    pub(crate) fn ask(
-        &mut self,
-        proxy: &Proxy<Message>,
-        id: ImageId,
-        picture: Picture,
-        size: Size,
-    ) -> bool {
+    pub(crate) fn ask(&mut self, tell: &Tell, id: ImageId, picture: Picture, size: Size) -> bool {
         lock(&self.wishes).insert(id, (picture, size));
         let bell = self.bell.get_or_insert_with(|| {
             let (bell, rung) = mpsc::channel();
-            let (proxy, wishes) = (proxy.clone(), Arc::clone(&self.wishes));
+            let (tell, wishes) = (Arc::clone(tell), Arc::clone(&self.wishes));
             drop(threads::start(move || {
                 // Rung once a wish, so none is left when it is waited for.
                 for () in rung {
@@ -202,7 +197,7 @@ impl Maker {
                     };
                     // A drawing is read again here, so a panic is contained as in `decode`.
                     let image = contained(|| picture.made(size)).flatten().map(Arc::new);
-                    if proxy.send(Message::Made(Made { id, size, image })).is_err() {
+                    if !tell(News::Made(Made { id, size, image })) {
                         return;
                     }
                 }

@@ -38,18 +38,18 @@ use galley_view::threads;
 use galley_view::units;
 use paranoid_ui::{
     Action as DropAction, Context, DragOver, DrawingFonts, Family, Got, Image, Key, Measure,
-    Modifiers, MouseButton, Painter, Point, Pointer, Proxy, Rect, Response, RichText, Scroll, Size,
+    Modifiers, MouseButton, Painter, Point, Pointer, Rect, Response, RichText, Scroll, Size,
     Taking, TextFace, TextSize, Typefaces, Typesetter, Verdict, View, ViewEvent,
 };
 
-use crate::Message;
 use crate::colors::Colors;
-use crate::outside::{self, Outside};
+use crate::drops::dropped_files;
+use crate::news::{News, Tell};
 use crate::pictures::{Made, Maker, Picture, decode};
 use crate::tops::Tops;
 use crate::typeset::{ColumnWidths, Laid, LayOut, Now, Placed, Setup, px};
 
-pub(crate) use hover::COPY_SELECTED;
+pub use hover::COPY_SELECTED;
 
 /// Space around the document, in em, as in the GTK version.
 const MARGIN_EM: f64 = 2.0;
@@ -91,7 +91,7 @@ const NOTICE_FOR: Duration = Duration::from_secs(6);
 const BENCH_SPEED: f64 = 3000.0;
 const BENCH_FRAMES: f64 = 3000.0;
 /// A frame of a 60 Hz screen. The toolkit does not say what the screen's is.
-pub(crate) const REFRESH: Duration = Duration::from_micros(16_667);
+pub const REFRESH: Duration = Duration::from_micros(16_667);
 
 /// The document, shared with the threads that lay it out.
 struct Document {
@@ -182,13 +182,13 @@ impl Look {
 
 /// The exact height of every leaf, from threads.
 #[derive(Debug, Clone)]
-pub(crate) struct AllLaid {
+pub struct AllLaid {
     /// Which question this answers.
     epoch: u64,
     /// The version of the image sizes that the threads began with.
     images: u64,
     heights: Arc<Vec<i64>>,
-    pub(crate) took: Duration,
+    pub took: Duration,
 }
 
 /// `--bench-scroll` under way.
@@ -203,15 +203,15 @@ struct Bench {
 
 /// What has been done, for the reports.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Counts {
-    pub(crate) leaves: usize,
+pub struct Counts {
+    pub leaves: usize,
     /// Leaves laid out by the view itself, and the bytes of their text.
-    pub(crate) laid_in_view: usize,
-    pub(crate) bytes_in_view: usize,
+    pub laid_in_view: usize,
+    pub bytes_in_view: usize,
     /// Leaves that the threads and the view gave different heights.
-    pub(crate) mismatches: usize,
-    pub(crate) notices: usize,
-    pub(crate) reloads: usize,
+    pub mismatches: usize,
+    pub notices: usize,
+    pub reloads: usize,
 }
 
 /// What a click would act on.
@@ -229,17 +229,17 @@ type Spot = Option<(usize, f64)>;
 
 /// What is shown, how, and from where: what the program is told to do.
 #[derive(Debug, Clone)]
-pub(crate) struct Opened {
+pub struct Opened {
     /// None: the welcome.
-    pub(crate) path: Option<PathBuf>,
-    pub(crate) anchor: Option<String>,
-    pub(crate) offline: bool,
-    pub(crate) colors: Colors,
-    pub(crate) zoom: f64,
+    pub path: Option<PathBuf>,
+    pub anchor: Option<String>,
+    pub offline: bool,
+    pub colors: Colors,
+    pub zoom: f64,
     /// Load no images, and colour no code: `--check-heights`.
-    pub(crate) bare: bool,
+    pub bare: bool,
     /// Colour all code at once: `--wait-highlights`.
-    pub(crate) color_all: bool,
+    pub color_all: bool,
 }
 
 /// Everything that belongs to the document shown. It is made whole from what was loaded: a file read
@@ -367,9 +367,9 @@ fn bytes_of(paint: &LeafPaint) -> usize {
     paint.text.len() + cells.sum::<usize>()
 }
 
-pub(crate) struct Page {
+pub struct Page {
     opened: Opened,
-    proxy: Proxy<Message>,
+    tell: Tell,
     shown: Shown,
 
     look: Option<Look>,
@@ -441,13 +441,13 @@ fn pieces(paints: &[LeafPaint]) -> HashMap<TableId, Vec<usize>> {
 }
 
 impl Page {
-    pub(crate) fn new(loaded: Loaded, opened: Opened, proxy: Proxy<Message>) -> Self {
+    pub fn new(loaded: Loaded, opened: Opened, tell: Tell) -> Self {
         let fonts = Arc::new(OnceLock::new());
         let shown = Shown::new(loaded, &opened, &fonts);
         let mut page = Self {
             tint: select::tint(opened.colors),
             opened,
-            proxy,
+            tell,
             look: None,
             view: Size::new(0, 0),
             epoch: Arc::default(),
@@ -478,7 +478,7 @@ impl Page {
 
     /// Shows what the file holds now: from the same place on, with the details around it open, and
     /// with the remote images and the colours that are still good.
-    pub(crate) fn replace(&mut self, loaded: Loaded) -> Response<Message> {
+    pub fn replace(&mut self, loaded: Loaded) -> Response<News> {
         // Read again twice before a layout: still the place that the first one kept.
         let here = self.shown.spot.unwrap_or_else(|| self.here());
         let mut shown = Shown::new(loaded, &self.opened, &self.fonts);
@@ -499,7 +499,7 @@ impl Page {
     }
 
     /// Shows another file, from its top.
-    pub(crate) fn show(&mut self, loaded: Loaded, path: PathBuf) -> Response<Message> {
+    pub fn show(&mut self, loaded: Loaded, path: PathBuf) -> Response<News> {
         self.opened.path = Some(path);
         self.welcome = None;
         self.shown = Shown::new(loaded, &self.opened, &self.fonts);
@@ -511,7 +511,7 @@ impl Page {
     }
 
     /// Takes other colours: the desktop turned dark, or light.
-    pub(crate) fn recolor(&mut self, colors: Colors) -> Response<Message> {
+    pub fn recolor(&mut self, colors: Colors) -> Response<News> {
         self.opened.colors = colors;
         self.tint = select::tint(colors);
         self.welcome = None;
@@ -519,41 +519,41 @@ impl Page {
         Response::none().layout()
     }
 
-    pub(crate) fn counts(&self) -> Counts {
+    pub fn counts(&self) -> Counts {
         self.counts
     }
 
-    pub(crate) fn is_dark(&self) -> bool {
+    pub fn is_dark(&self) -> bool {
         self.opened.colors.dark
     }
 
-    pub(crate) fn images(&self) -> ImageCounts {
+    pub fn images(&self) -> ImageCounts {
         self.shown.gallery.counts()
     }
 
-    pub(crate) fn highlights(&self) -> HighlightCounts {
+    pub fn highlights(&self) -> HighlightCounts {
         self.shown.highlighting.counts()
     }
 
     /// Whether images are loading, or code is being coloured.
-    pub(crate) fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.shown.gallery.busy()
             || self.shown.highlighting.busy()
             || self.shown.made.values().any(Making::is_under_way)
     }
 
     /// Whether every leaf's height is exact.
-    pub(crate) fn is_complete(&self) -> bool {
+    pub fn is_complete(&self) -> bool {
         self.shown.exact
     }
 
     /// The document's height without its margins, as the GTK version reports it.
-    pub(crate) fn height(&self) -> i64 {
+    pub fn height(&self) -> i64 {
         self.shown.tops.end()
     }
 
     /// The leaf at the top of the view.
-    pub(crate) fn top_leaf(&self) -> usize {
+    pub fn top_leaf(&self) -> usize {
         self.shown.tops.leaf_at(self.position() - self.margin())
     }
 
@@ -779,7 +779,7 @@ impl Page {
     /// Has threads lay out every leaf, and the result sent to `update`.
     fn lay_rest(&mut self, look: Look, typefaces: Typefaces) {
         let epoch = self.next_epoch();
-        let (document, proxy) = (Arc::clone(&self.shown.document), self.proxy.clone());
+        let (document, tell) = (Arc::clone(&self.shown.document), Arc::clone(&self.tell));
         let (newest, images) = (Arc::clone(&self.epoch), document.images.version());
         drop(threads::start(move || {
             let started = Instant::now();
@@ -789,19 +789,18 @@ impl Page {
                 return;
             }
             let took = started.elapsed();
-            let sent = proxy.send(Message::AllLaid(AllLaid {
+            // False if the program has ended: there is nobody to tell.
+            tell(News::AllLaid(AllLaid {
                 epoch,
                 images,
                 heights,
                 took,
             }));
-            // The program has ended: there is nobody to tell.
-            drop(sent);
         }));
     }
 
     /// Takes what the threads made.
-    pub(crate) fn take(&mut self, laid: &AllLaid) -> Response<Message> {
+    pub fn take(&mut self, laid: &AllLaid) -> Response<News> {
         // An answer to a width that is no more, or from a thread that failed.
         if laid.epoch != self.epoch.load(Ordering::Relaxed)
             || laid.heights.len() != self.shown.document.paints.len()
@@ -857,7 +856,7 @@ impl Page {
     // After a frame.
 
     /// A frame was sent: asks for the colours and, once the view is still, the images of what it shows.
-    pub(crate) fn after_frame(&mut self) -> Response<Message> {
+    pub fn after_frame(&mut self) -> Response<News> {
         let position = self.position();
         let is_first = self.shown.framed_at.is_none();
         let has_moved = self.shown.framed_at.replace(position) != Some(position);
@@ -881,7 +880,7 @@ impl Page {
     }
 
     /// Asks for the images in sight, and forgets those far away if there are too many.
-    fn load_images(&mut self) -> Response<Message> {
+    fn load_images(&mut self) -> Response<News> {
         let sight = self.in_sight();
         for leaf in &sight {
             if let Some(paint) = self.shown.document.paints.get(*leaf) {
@@ -928,7 +927,7 @@ impl Page {
             }
             // Until it is made, the one of another size is better than a box.
             let image = self.shown.made.remove(&id).and_then(|making| making.image);
-            let failed = !self.maker.ask(&self.proxy, id, picture.clone(), size);
+            let failed = !self.maker.ask(&self.tell, id, picture.clone(), size);
             let making = Making {
                 size,
                 image,
@@ -939,7 +938,7 @@ impl Page {
     }
 
     /// A picture was made in the size it is drawn at.
-    pub(crate) fn take_picture(&mut self, made: Made) -> Response<Message> {
+    pub fn take_picture(&mut self, made: Made) -> Response<News> {
         let Some(making) = self.shown.made.get_mut(&made.id) else {
             return Response::none();
         };
@@ -951,7 +950,7 @@ impl Page {
         Response::none().redraw()
     }
 
-    fn collect_soon(&mut self, response: Response<Message>) -> Response<Message> {
+    fn collect_soon(&mut self, response: Response<News>) -> Response<News> {
         if self.collecting || !(self.shown.gallery.busy() || self.shown.highlighting.busy()) {
             return response;
         }
@@ -960,7 +959,7 @@ impl Page {
     }
 
     /// Takes the images and colours that threads have found.
-    fn collect(&mut self) -> Response<Message> {
+    fn collect(&mut self) -> Response<News> {
         self.collecting = false;
         let mut response = Response::none();
         let arrived = self.shown.gallery.collect(Instant::now());
@@ -981,13 +980,13 @@ impl Page {
     // Moving.
 
     /// Scrolls to a position. What is in sight then is laid out before the next frame.
-    fn scroll_to(&mut self, position: i64) -> Response<Message> {
+    fn scroll_to(&mut self, position: i64) -> Response<News> {
         let before = self.position();
         self.go_to(position);
         self.moved_from(before)
     }
 
-    fn moved_from(&self, before: i64) -> Response<Message> {
+    fn moved_from(&self, before: i64) -> Response<News> {
         if self.position() == before {
             Response::none()
         } else if self.sight_is_laid() {
@@ -998,7 +997,7 @@ impl Page {
     }
 
     /// Goes back to where the view was before a jump, or forward again.
-    pub(crate) fn travel(&mut self, back: bool) -> Response<Message> {
+    pub fn travel(&mut self, back: bool) -> Response<News> {
         let here = self.here();
         let to = if back {
             self.shown.history.back(here)
@@ -1013,7 +1012,7 @@ impl Page {
         self.moved_from(before)
     }
 
-    fn zoom(&mut self, zoom: navigation::Zoom) -> Response<Message> {
+    fn zoom(&mut self, zoom: navigation::Zoom) -> Response<News> {
         let Some(zoom) = navigation::zoomed(self.opened.zoom, zoom) else {
             return Response::none();
         };
@@ -1021,7 +1020,7 @@ impl Page {
         Response::none().layout()
     }
 
-    pub(crate) fn start_bench(&mut self) -> Response<Message> {
+    pub fn start_bench(&mut self) -> Response<News> {
         let speed = BENCH_SPEED.max(units::px_to_f64(self.end()) / BENCH_FRAMES * 60.0);
         let last = Instant::now();
         let due = last + REFRESH;
@@ -1030,7 +1029,7 @@ impl Page {
     }
 
     /// One step of the benchmark: as far as the time since the last one says.
-    fn bench_step(&mut self) -> Response<Message> {
+    fn bench_step(&mut self) -> Response<News> {
         let Some(Bench { speed, last, due }) = self.bench else {
             return Response::none();
         };
@@ -1043,17 +1042,17 @@ impl Page {
         let response = self.scroll_to(self.position() + step);
         if self.position() >= self.end() {
             self.bench = None;
-            return response.message(Message::ReachedEnd);
+            return response.message(News::ReachedEnd);
         }
         response.timer(BENCH, due.saturating_duration_since(Instant::now()))
     }
 
     /// Does what a key does here. The window's other keys are left unused.
-    pub(crate) fn key(&mut self, key: Key, held: Modifiers) -> Response<Message> {
+    pub fn key(&mut self, key: Key, held: Modifiers) -> Response<News> {
         if held.ctrl && !held.shift && !held.alt && !held.logo {
             if matches!(key, Key::Char('c' | 'C')) {
                 return match self.selected_text() {
-                    Some(text) => Response::none().message(Message::Copy(text)),
+                    Some(text) => Response::none().message(News::Copy(text)),
                     None => Response::none(),
                 };
             }
@@ -1076,11 +1075,11 @@ impl Page {
                 );
                 self.scroll_to(units::round_px(target))
             }
-            Action::Close => Response::none().message(Message::Close),
+            Action::Close => Response::none().message(News::Close),
             Action::Back => self.travel(true),
             Action::Forward => self.travel(false),
             Action::Zoom(zoom) => self.zoom(zoom),
-            Action::Reload => Response::none().message(Message::Reload),
+            Action::Reload => Response::none().message(News::Reload),
             // The window's.
             Action::Edit | Action::Find | Action::FindNext | Action::FindPrevious => {
                 Response::unused()
@@ -1106,7 +1105,7 @@ impl Page {
     }
 
     /// Does what a click at a point does.
-    pub(crate) fn click(&mut self, at: Point) -> Response<Message> {
+    pub fn click(&mut self, at: Point) -> Response<News> {
         match self.hit(at) {
             None => Response::none(),
             Some(Hit::Copy(block)) => self.copy_code(block),
@@ -1115,14 +1114,14 @@ impl Page {
         }
     }
 
-    fn follow(&mut self, target: Target) -> Response<Message> {
+    fn follow(&mut self, target: Target) -> Response<News> {
         match target {
             Target::Leaf(leaf) => match first_paint_of(&self.shown.document.paints, leaf.index()) {
                 Some(paint) => self.reveal(paint),
                 None => Response::none(),
             },
             Target::Missing(name) => self.show_notice(no_anchor(&name)),
-            Target::Uri(uri) => Response::none().message(Message::Outside(Outside::Uri(uri))),
+            Target::Uri(uri) => Response::none().message(News::Uri(uri)),
             Target::Relative { path, fragment } => {
                 let is_repository = |folder: &Path| folder.join(".git").exists();
                 let Some(document) = self.opened.path.as_ref() else {
@@ -1134,16 +1133,13 @@ impl Page {
                     }
                     Opening::Viewer { path, fragment } => {
                         let zoom = self.opened.zoom;
-                        Response::none().message(Message::OpenFile {
+                        Response::none().message(News::OpenFile {
                             path,
                             fragment,
                             zoom,
                         })
                     }
-                    Opening::System(path) => match outside::check(&path) {
-                        Ok(()) => Response::none().message(Message::Outside(Outside::File(path))),
-                        Err(why) => self.show_notice(why.to_string()),
-                    },
+                    Opening::System(path) => Response::none().message(News::OtherFile(path)),
                 }
             }
         }
@@ -1155,7 +1151,7 @@ impl Page {
         first_paint_of(&self.shown.document.paints, leaf.index())
     }
 
-    fn go_to_anchor(&mut self, name: &str) -> Response<Message> {
+    fn go_to_anchor(&mut self, name: &str) -> Response<News> {
         match self.anchor(name) {
             Some(paint) => self.reveal(paint),
             None => self.show_notice(no_anchor(name)),
@@ -1163,7 +1159,7 @@ impl Page {
     }
 
     /// Shows a paint at the top of the view, and remembers where that was.
-    fn reveal(&mut self, paint: usize) -> Response<Message> {
+    fn reveal(&mut self, paint: usize) -> Response<News> {
         let here = self.here();
         self.shown.history.jumped(here);
         let opened = self.open_around(paint);
@@ -1207,7 +1203,7 @@ impl Page {
         }
     }
 
-    fn toggle(&mut self, details: DetailsId) -> Response<Message> {
+    fn toggle(&mut self, details: DetailsId) -> Response<News> {
         self.turn(details);
         // The leaf at the top went away with the rest: from the last one before it that is shown.
         let shown = (0..=self.shown.place.0)
@@ -1221,16 +1217,18 @@ impl Page {
 
     // Notices.
 
-    /// Shows a message at the bottom of the view for a while, and on stderr.
-    pub(crate) fn show_notice(&mut self, notice: String) -> Response<Message> {
+    /// Shows a message at the bottom of the view for a while, and tells the program of it.
+    pub fn show_notice(&mut self, notice: String) -> Response<News> {
         self.with_notice(Response::none(), notice)
     }
 
-    fn with_notice(&mut self, response: Response<Message>, notice: String) -> Response<Message> {
-        crate::output::report_error(&notice);
-        self.shown.notice = Some(notice);
+    fn with_notice(&mut self, response: Response<News>, notice: String) -> Response<News> {
+        self.shown.notice = Some(notice.clone());
         self.counts.notices += 1;
-        response.redraw().timer(NOTICE, NOTICE_FOR)
+        response
+            .message(News::Noticed(notice))
+            .redraw()
+            .timer(NOTICE, NOTICE_FOR)
     }
 
     fn paint_notice(&self, look: Look, painter: &mut Painter<'_>) {
@@ -1282,7 +1280,8 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// What a key does, by the rules both programs have.
-pub(crate) fn action(key: Key, held: Modifiers) -> Option<Action> {
+#[must_use]
+pub fn action(key: Key, held: Modifiers) -> Option<Action> {
     let held = navigation::Modifiers {
         control: held.ctrl,
         shift: held.shift,
@@ -1333,8 +1332,9 @@ fn wheel_step(height: i32) -> f64 {
     f64::from(height.max(1)).powf(2.0 / 3.0)
 }
 
-impl View<Message> for Page {
-    fn layout(&mut self, cx: &Context<'_>, text: &mut Measure<'_>) -> Response<Message> {
+/// The view's larger parts, in the page's own messages.
+impl Page {
+    fn lay_out(&mut self, cx: &Context<'_>, text: &mut Measure<'_>) -> Response<News> {
         self.fonts
             .get_or_init(|| Arc::new(text.typefaces().for_drawings()));
         let metrics = Metrics {
@@ -1396,52 +1396,7 @@ impl View<Message> for Page {
         Response::none().redraw()
     }
 
-    fn scroll(&self) -> Scroll {
-        Scroll {
-            length: self.length(),
-            page: i64::from(self.view.h()),
-            position: self.position(),
-            step: units::round_px(wheel_step(self.view.h())),
-            ..Scroll::default()
-        }
-    }
-
-    fn pointer(&self, at: Point) -> Pointer {
-        self.shape(at)
-    }
-
-    fn hovers(&self) -> bool {
-        true
-    }
-
-    fn drag_over(
-        &mut self,
-        _cx: &Context<'_>,
-        over: Option<&DragOver>,
-    ) -> (Verdict, Response<Message>) {
-        let has_files = over.is_some_and(|over| over.formats.iter().any(|format| format == FILES));
-        let verdict = if has_files {
-            Verdict::Yes(DropAction::Copy)
-        } else {
-            Verdict::No
-        };
-        (verdict, Response::none())
-    }
-
-    fn dropped(&mut self, _cx: &Context<'_>, _over: &DragOver) -> Taking<Message> {
-        Taking::read(&[FILES], |got| {
-            let files = match got {
-                Got::Data { bytes, .. } => outside::dropped_files(&bytes),
-                Got::Formats(_) | Got::Nothing => Vec::new(),
-            };
-            if files.is_empty() {
-                return Message::Told("nothing was dropped that can be opened here".to_owned());
-            }
-            Message::Open(files)
-        })
-    }
-
-    fn event(&mut self, cx: &Context<'_>, event: ViewEvent) -> Response<Message> {
+    fn take_event(&mut self, cx: &Context<'_>, event: ViewEvent) -> Response<News> {
         match event {
             ViewEvent::Wheel { amount, held } if held.ctrl => {
                 let notches = f64::from(amount) / 120.0;
@@ -1470,7 +1425,7 @@ impl View<Message> for Page {
                 button: MouseButton::Right,
                 ..
             } if self.opened.path.is_some() => {
-                Response::none().message(Message::Menu(self.choices(at)))
+                Response::none().message(News::Menu(self.choices(at)))
             }
             ViewEvent::Moved { at, .. } => self.drag_text(cx, at),
             // Only where it went down: a press moved away was thought better of.
@@ -1510,6 +1465,60 @@ impl View<Message> for Page {
             | ViewEvent::Timer(_)
             | _ => Response::none(),
         }
+    }
+}
+
+/// What was dropped here.
+fn news_of(got: Got) -> News {
+    let files = match got {
+        Got::Data { bytes, .. } => dropped_files(&bytes),
+        Got::Formats(_) | Got::Nothing => Vec::new(),
+    };
+    if files.is_empty() {
+        return News::Told("nothing was dropped that can be opened here".to_owned());
+    }
+    News::Open(files)
+}
+
+impl<M: From<News> + 'static> View<M> for Page {
+    fn layout(&mut self, cx: &Context<'_>, text: &mut Measure<'_>) -> Response<M> {
+        self.lay_out(cx, text).map(M::from)
+    }
+
+    fn scroll(&self) -> Scroll {
+        Scroll {
+            length: self.length(),
+            page: i64::from(self.view.h()),
+            position: self.position(),
+            step: units::round_px(wheel_step(self.view.h())),
+            ..Scroll::default()
+        }
+    }
+
+    fn pointer(&self, at: Point) -> Pointer {
+        self.shape(at)
+    }
+
+    fn hovers(&self) -> bool {
+        true
+    }
+
+    fn drag_over(&mut self, _cx: &Context<'_>, over: Option<&DragOver>) -> (Verdict, Response<M>) {
+        let has_files = over.is_some_and(|over| over.formats.iter().any(|format| format == FILES));
+        let verdict = if has_files {
+            Verdict::Yes(DropAction::Copy)
+        } else {
+            Verdict::No
+        };
+        (verdict, Response::none())
+    }
+
+    fn dropped(&mut self, _cx: &Context<'_>, _over: &DragOver) -> Taking<M> {
+        Taking::read(&[FILES], |got| M::from(news_of(got)))
+    }
+
+    fn event(&mut self, cx: &Context<'_>, event: ViewEvent) -> Response<M> {
+        self.take_event(cx, event).map(M::from)
     }
 
     fn paint(&self, _cx: &Context<'_>, painter: &mut Painter<'_>) {

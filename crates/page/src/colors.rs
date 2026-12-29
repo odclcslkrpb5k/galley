@@ -8,16 +8,17 @@ use galley_view::paint::BarColor;
 use paranoid_ui::Color;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Colors {
-    pub(crate) dark: bool,
-    pub(crate) page: Color,
-    pub(crate) ink: Color,
-    pub(crate) link: Color,
+pub struct Colors {
+    pub dark: bool,
+    pub page: Color,
+    pub ink: Color,
+    pub link: Color,
 }
 
 impl Colors {
     /// The page and text of GTK's default theme, light or dark, as galley shows them.
-    pub(crate) fn new(dark: bool) -> Self {
+    #[must_use]
+    pub fn new(dark: bool) -> Self {
         if dark {
             Self {
                 dark,
@@ -36,14 +37,16 @@ impl Colors {
     }
 
     /// The ink on the page at `percent` opacity.
-    pub(crate) fn faint(self, percent: u16) -> Color {
+    #[must_use]
+    pub fn faint(self, percent: u16) -> Color {
         let alpha = (percent.min(100) * 255 + 50) / 100;
         self.ink
             .over(self.page, u8::try_from(alpha).unwrap_or(u8::MAX))
     }
 
     /// `==marked==` text's background.
-    pub(crate) fn highlight(self) -> Color {
+    #[must_use]
+    pub fn highlight(self) -> Color {
         Color::rgb(0xff, 0xd9, 0x33).over(self.page, 128)
     }
 

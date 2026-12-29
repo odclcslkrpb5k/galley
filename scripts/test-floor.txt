@@ -7,4 +7,5 @@ galley-core::properties 3
 galley-core::scaling 3
 galley-core::spec 1
 galley-view 164
-galley-next::bin/galley-next 27
+galley-page 13
+galley-next::bin/galley-next 14

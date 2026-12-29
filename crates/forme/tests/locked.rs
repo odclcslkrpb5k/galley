@@ -44,6 +44,8 @@ struct Host {
     chase: Id<Chase<Message>>,
     news: Receiver<Message>,
     told: Vec<Told>,
+    /// How often it may end and be started again.
+    may_end: usize,
 }
 
 fn font(file: &str, family: Family) -> GivenFont {
@@ -90,6 +92,7 @@ impl Host {
             chase,
             news,
             told: Vec::new(),
+            may_end: 0,
         }
     }
 
@@ -103,6 +106,7 @@ impl Host {
                     .ui
                     .update_view(self.chase, |chase| chase.hear(news))
                     .expect("it is there"),
+                Message::Told(Told::Restarted { .. }) if self.may_end > 0 => self.may_end -= 1,
                 Message::Told(Told::Restarted { why, log } | Told::GivenUp { why, log }) => {
                     panic!("it ended: {why}\n{log}")
                 }
@@ -288,4 +292,33 @@ fn the_menu_offers_what_can_be_copied() {
     });
     // The host writes "Copy" before each.
     assert_eq!(labels, ["paragraph", "document as Markdown"]);
+}
+
+#[test]
+fn an_image_that_takes_too_long_costs_that_image_only() {
+    // Each is blurred by itself, all of them far longer than the host waits.
+    const BLURS: usize = 3000;
+    let blur = "<path filter=\"url(#f)\" d=\"M0 0h2000v2000H0z\"/>";
+    let slow = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2000\" height=\"2000\">\
+         <filter id=\"f\"><feGaussianBlur stdDeviation=\"40\"/></filter>{}</svg>",
+        blur.repeat(BLURS)
+    );
+    let good = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"70\">\
+                <path d=\"M0 0h90v70H0z\" fill=\"red\"/></svg>";
+    let mut host = Host::open("![a](slow.svg) ![b](good.svg)\n", b"");
+    host.may_end = 1;
+    let begun = Instant::now();
+    while colorful(&host.picture()) < 5000 || host.may_end > 0 {
+        let red = colorful(&host.picture());
+        let left = host.may_end;
+        assert!(begun.elapsed() < PATIENCE, "{red} red, {left} ends to come");
+        host.turn();
+        for told in std::mem::take(&mut host.told) {
+            if let Told::WantFile { ask, name } = told {
+                let file = if name == "good.svg" { good } else { &slow };
+                host.answer(ask, Some(file.as_bytes().to_vec()));
+            }
+        }
+    }
 }

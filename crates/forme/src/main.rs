@@ -4,6 +4,8 @@
 //!
 //! The page does what is Galley's; this passes on what page and host say to each other.
 
+use std::collections::{BTreeSet, VecDeque};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,6 +30,10 @@ static ARENA: Arena = Arena::new();
 /// The menu's first number. The others follow, in the menu's order.
 const FIRST: u32 = 1;
 
+/// Before the number of an image in a state: it was about to be decoded, or did end a process like this.
+/// The page's own words are all numbers but the first few, and it passes over this one.
+const DOUBTED: char = 'i';
+
 /// The kinds of work, each with a cost of its own (`Slice`), and what is counted of it.
 const LAY_OUT: u8 = 1;
 const LOAD_GRAMMARS: u8 = 2;
@@ -45,6 +51,13 @@ struct Galley {
     file: Option<(String, Vec<u8>)>,
     /// The images asked for, for the text shown now.
     asked: Vec<(Ask, ImageId)>,
+    /// Files of images that are still to be decoded.
+    arrived: VecDeque<(ImageId, Vec<u8>)>,
+    /// The one that is being decoded. The state says so before it begins: if it takes longer than the
+    /// host waits, the next process is given that state, and leaves this image out.
+    trying: Option<ImageId>,
+    /// Those that were left out, by their numbers.
+    left_out: BTreeSet<usize>,
     /// What the menu offered last can copy.
     choices: Vec<String>,
     /// The page is as it was when it was last asked what it needs for what is in sight.
@@ -75,6 +88,9 @@ impl Galley {
         image: ImageId,
         source: &ImageSource,
     ) -> Result<(), UiError> {
+        if self.left_out.contains(&image.index()) {
+            return self.give(desk, image, None);
+        }
         let ask = match source {
             ImageSource::Path(path) => desk.want_file(&links::written(path)),
             ImageSource::Url(address) => desk.want_image(address),
@@ -129,13 +145,44 @@ impl Galley {
 
     fn tell_state(&self, desk: &mut Said<'_>, jumped: bool) -> Result<(), UiError> {
         let state = desk.ui.view(self.sheet)?.state();
-        if !desk.state(state.as_bytes(), jumped) {
+        let trying = self.trying.map(ImageId::index);
+        let mut doubted = String::new();
+        for image in self.left_out.iter().copied().chain(trying) {
+            // Writing to a string cannot fail.
+            write!(doubted, " {DOUBTED}{image}").unwrap_or_default();
+        }
+        if !desk.state(format!("{state}{doubted}").as_bytes(), jumped) {
             // Thousands of open details. Where the reader is matters more.
             let place: Vec<&str> = state.split(' ').take(3).collect();
-            desk.state(place.join(" ").as_bytes(), jumped);
+            desk.state(format!("{}{doubted}", place.join(" ")).as_bytes(), jumped);
         }
         Ok(())
     }
+
+    /// Announces the next image, or has the page decode the one that was. Returns whether it only
+    /// announced: that is to reach the host first, and so ends the answer.
+    fn next_image(&mut self, desk: &mut Said<'_>) -> Result<bool, UiError> {
+        let Some((image, _)) = self.arrived.front() else {
+            return Ok(false);
+        };
+        if self.trying != Some(*image) {
+            self.trying = Some(*image);
+            self.tell_state(desk, false)?;
+            return Ok(true);
+        }
+        if let Some((image, file)) = self.arrived.pop_front() {
+            self.give(desk, image, Some(file))?;
+        }
+        Ok(false)
+    }
+}
+
+/// The images that a state has doubts about.
+fn doubted(state: &[u8]) -> BTreeSet<usize> {
+    let words = str::from_utf8(state).unwrap_or_default().split(' ');
+    words
+        .filter_map(|word| word.strip_prefix(DOUBTED)?.parse().ok())
+        .collect()
 }
 
 /// What a step was, and how much of it, for `Slice`.
@@ -149,6 +196,15 @@ fn cost(work: Work) -> (u8, u64) {
         Work::Image(bytes) => (DECODE, units(bytes)),
         Work::Picture(pixels) => (DRAW, units(pixels)),
     }
+}
+
+/// Whether the size of such work says little of the time it takes, so that no measure of it holds. One
+/// of these is done to a slice, or several would keep the host waiting until it gives up. The first
+/// line in a language makes its patterns, for up to a fifth of a second, and in one seen before it
+/// takes nothing. An image of 600 KB may have 40 million pixels, and a drawing of 1 KB may take
+/// seconds (all measured, 2026-12-28).
+const fn is_unforeseeable(kind: u8) -> bool {
+    matches!(kind, LOAD_GRAMMARS | FIRST_LINE | DECODE | DRAW)
 }
 
 impl Page for Galley {
@@ -174,6 +230,9 @@ impl Page for Galley {
             sheet,
             file: None,
             asked: Vec::new(),
+            arrived: VecDeque::new(),
+            trying: None,
+            left_out: BTreeSet::new(),
             choices: Vec::new(),
             is_looked_at: false,
         })
@@ -181,6 +240,8 @@ impl Page for Galley {
 
     fn open(&mut self, desk: &mut Said<'_>, file: File) -> Result<(), UiError> {
         self.asked.clear();
+        self.arrived.clear();
+        self.trying = None;
         self.choices.clear();
         self.look_again(desk);
         let document = loaded(&file.contents);
@@ -189,6 +250,12 @@ impl Page for Galley {
             .as_ref()
             .is_some_and(|(name, _)| *name == file.name);
         self.file = Some((file.name.clone(), file.contents));
+        // Of another text the numbers mean other images.
+        self.left_out = if is_again {
+            BTreeSet::new()
+        } else {
+            doubted(&file.state)
+        };
         if is_again {
             // It was saved: from the text that is in sight on.
             return self.sheet(desk, |sheet| sheet.replace(document));
@@ -269,23 +336,33 @@ impl Page for Galley {
             return Ok(());
         };
         let (_, image) = self.asked.swap_remove(index);
-        self.give(desk, image, bytes)
+        let Some(bytes) = bytes else {
+            return self.give(desk, image, None);
+        };
+        self.arrived.push_back((image, bytes));
+        desk.begin_work();
+        Ok(())
     }
 
     fn work(&mut self, desk: &mut Said<'_>, slice: &mut Slice) -> Result<bool, UiError> {
         if !std::mem::replace(&mut self.is_looked_at, true) {
             self.sheet(desk, Sheet::after_frame)?;
         }
+        if self.next_image(desk)? {
+            return Ok(true);
+        }
+        let mut is_decoded = false;
         self.sheet(desk, |sheet| {
             sheet.work(&mut |work| {
                 let (kind, units) = cost(work);
-                // The first line in a language makes its patterns, for up to a fifth of a second, and in
-                // a language seen before it takes nothing: no measure holds. One to a slice, or a text in
-                // many languages would keep the host waiting until it gives up (2026-12-28).
-                slice.go_on(kind, units) && !matches!(kind, LOAD_GRAMMARS | FIRST_LINE)
+                is_decoded |= kind == DECODE;
+                slice.go_on(kind, units) && !is_unforeseeable(kind)
             })
         })?;
-        Ok(desk.ui.view(self.sheet)?.has_work())
+        if is_decoded && self.trying.take().is_some() {
+            self.tell_state(desk, false)?;
+        }
+        Ok(!self.arrived.is_empty() || desk.ui.view(self.sheet)?.has_work())
     }
 }
 
@@ -297,6 +374,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_state_names_the_images_that_are_doubted() {
+        assert_eq!(doubted(b"1 54 29 0 2 i7 i12"), BTreeSet::from([7, 12]));
+        assert_eq!(doubted(b"1 top 0"), BTreeSet::new());
+        assert_eq!(doubted(b"i i-1 ix \xff i3"), BTreeSet::new());
+    }
 
     #[test]
     fn no_step_is_free_and_more_of_it_costs_more() {

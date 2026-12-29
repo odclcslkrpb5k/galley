@@ -308,6 +308,20 @@ fn alone_it_can_be_left_and_gone_back_to() {
             (state, *leaf)
         );
     }
+    // In one that shows another file by then, as a host has it.
+    for (state, leaf) in &states {
+        let mut other = Shown::with(b"", true);
+        other.ui.layout(SIZE);
+        other
+            .ui
+            .update_view(other.page, |page| page.show(loaded(&text), "/b.md".into()))
+            .expect("the page is there");
+        other.go(state);
+        assert_eq!(
+            (&other.page().state(), other.page().top_leaf()),
+            (state, *leaf)
+        );
+    }
     // With details open, which are part of it.
     shown.go("1 top 0 0 2");
     assert_eq!(shown.page().state(), "1 top 0 0 2");
@@ -324,6 +338,25 @@ fn alone_it_can_be_left_and_gone_back_to() {
     }
     shown.go("1 123456 1000");
     assert!(shown.page().top_leaf() < shown.page().counts().leaves);
+}
+
+#[test]
+fn a_file_is_opened_at_a_heading() {
+    let mut text = text(60);
+    text.extend_from_slice(b"# There\n\n");
+    text.extend(self::text(60));
+    let mut shown = Shown::with(b"", true);
+    shown.ui.layout(SIZE);
+    let open = |page: &mut Page| {
+        drop(page.show(loaded(&text), "/b.md".into()));
+        page.go_to_heading("there")
+    };
+    shown
+        .ui
+        .update_view(shown.page, open)
+        .expect("the page is there");
+    shown.ui.layout(SIZE);
+    assert_eq!(shown.page().top_leaf(), 60);
 }
 
 #[test]

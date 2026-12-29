@@ -51,7 +51,11 @@ cargo deny --locked check
 
 step "release build"
 # At once: a profile each, so neither waits for the other's build folder.
-cargo build --profile release-next --locked -p galley-next &
+# galley-forme by itself, so that what it needs of a dependency changes nothing in galley-next.
+{
+    cargo build --profile release-next --locked -p galley-next
+    cargo build --profile release-next --locked -p galley-forme
+} &
 next=$!
 cargo build --release --locked -p galley
 wait "$next"

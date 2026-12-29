@@ -66,13 +66,10 @@ impl Page {
         let spot = paint.map(|paint| (paint, share));
         // The triangles of the details turn too.
         self.shown.near.clear();
-        if self.look.is_some() {
+        if self.shown.laid_for.is_some() {
             self.stack();
-            self.go_to_spot(spot);
-        } else {
-            self.shown.place = paint.map_or((0, i64::MIN), |paint| (paint, 0));
-            self.shown.spot = Some(spot);
         }
+        self.put(spot);
         Response::none().layout()
     }
 

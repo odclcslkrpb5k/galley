@@ -14,5 +14,8 @@ galley-view.workspace = true
 paranoid-ui.workspace = true
 paranoid-ui-forme-program.workspace = true
 
+[dev-dependencies]
+paranoid-ui-chase.workspace = true
+
 [lints]
 workspace = true

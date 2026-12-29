@@ -641,6 +641,17 @@ impl Page {
         ))
     }
 
+    /// Goes to a spot now, or, in a document that is not laid out yet, once it is. The document
+    /// matters and not the page, which may have laid out another before (2026-12-28).
+    fn put(&mut self, spot: Spot) {
+        if self.shown.laid_for.is_some() {
+            self.go_to_spot(spot);
+        } else {
+            self.shown.place = spot.map_or((0, i64::MIN), |(leaf, _)| (leaf, 0));
+            self.shown.spot = Some(spot);
+        }
+    }
+
     fn go_to_spot(&mut self, spot: Spot) {
         self.shown.place = spot.map_or((0, i64::MIN), |(leaf, share)| {
             let height = self.shown.heights.get(leaf).copied().unwrap_or(0);
@@ -1317,7 +1328,16 @@ impl Page {
 
     /// Goes to a heading or anchor, by the name that addresses have for it.
     pub fn go_to_heading(&mut self, name: &str) -> Response<News> {
-        self.go_to_anchor(name)
+        if self.shown.laid_for.is_some() {
+            return self.go_to_anchor(name);
+        }
+        // Where it is opened, and so no jump that one can go back from.
+        let Some(paint) = self.anchor(name) else {
+            return self.show_notice(no_anchor(name));
+        };
+        self.open_around(paint);
+        self.put(Some((paint, 0.0)));
+        Response::none().layout()
     }
 
     fn go_to_anchor(&mut self, name: &str) -> Response<News> {

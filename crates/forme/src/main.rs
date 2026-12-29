@@ -279,7 +279,10 @@ impl Page for Galley {
         self.sheet(desk, |sheet| {
             sheet.work(&mut |work| {
                 let (kind, units) = cost(work);
-                slice.go_on(kind, units)
+                // The first line in a language makes its patterns, for up to a fifth of a second, and in
+                // a language seen before it takes nothing: no measure holds. One to a slice, or a text in
+                // many languages would keep the host waiting until it gives up (2026-12-28).
+                slice.go_on(kind, units) && !matches!(kind, LOAD_GRAMMARS | FIRST_LINE)
             })
         })?;
         Ok(desk.ui.view(self.sheet)?.has_work())
@@ -289,4 +292,35 @@ impl Page for Galley {
 fn main() {
     before_the_lock();
     start::<Galley>(&ARENA)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_step_is_free_and_more_of_it_costs_more() {
+        // One that cost nothing could be repeated for ever in one slice.
+        let of_size: [fn(usize) -> Work; 4] = [
+            Work::Leaf,
+            |bytes| Work::Code(Step::Bytes(bytes)),
+            Work::Image,
+            Work::Picture,
+        ];
+        let mut kinds = Vec::new();
+        for work in of_size {
+            let (kind, least) = cost(work(0));
+            assert_eq!(least, 1);
+            assert_eq!(cost(work(10 * TO_A_UNIT)), (kind, 11));
+            kinds.push(kind);
+        }
+        for step in [Step::Grammars, Step::First] {
+            let (kind, units) = cost(Work::Code(step));
+            assert_eq!(units, 1);
+            kinds.push(kind);
+        }
+        kinds.sort_unstable();
+        kinds.dedup();
+        assert_eq!(kinds.len(), 6, "each kind is timed by itself");
+    }
 }

@@ -56,7 +56,7 @@ struct Galley {
     asked: Vec<(Ask, ImageId)>,
     /// Files of images that are still to be decoded.
     arrived: VecDeque<(ImageId, Vec<u8>)>,
-    /// The one that is being decoded. The state says so before it begins: if it takes longer than the
+    /// The one that is being decoded or drawn. The state says so before it begins: if it takes longer than the
     /// host waits, the next process is given that state, and leaves this image out.
     trying: Option<ImageId>,
     /// Those that were left out, by their numbers.
@@ -208,11 +208,16 @@ impl Galley {
     /// Announces the next image, or has the page decode the one that was. Returns whether it only
     /// announced: that is to reach the host first, and so ends the answer.
     fn next_image(&mut self, desk: &mut Said<'_>) -> Result<bool, UiError> {
-        let Some((image, _)) = self.arrived.front() else {
+        let next = match self.arrived.front() {
+            Some((image, _)) => Some(*image),
+            // A drawing is made once more, in the size it is shown at.
+            None => desk.ui.view(self.sheet)?.next_drawing(),
+        };
+        let Some(image) = next else {
             return Ok(false);
         };
-        if self.trying != Some(*image) {
-            self.trying = Some(*image);
+        if self.trying != Some(image) {
+            self.trying = Some(image);
             self.tell_state(desk, false)?;
             return Ok(true);
         }
@@ -416,15 +421,15 @@ impl Page for Galley {
         if self.next_code(desk)? || self.next_image(desk)? {
             return Ok(true);
         }
-        let mut is_decoded = false;
+        let mut is_tried = false;
         self.sheet(desk, |sheet| {
             sheet.work(&mut |work| {
                 let (kind, units) = cost(work);
-                is_decoded |= kind == DECODE;
+                is_tried |= matches!(kind, DECODE | DRAW);
                 slice.go_on(kind, units) && !is_unforeseeable(kind)
             })
         })?;
-        if is_decoded && self.trying.take().is_some() {
+        if is_tried && self.trying.take().is_some() {
             self.tell_state(desk, false)?;
         }
         if self.coloring != Coloring::Nothing && !desk.ui.view(self.sheet)?.has_code() {

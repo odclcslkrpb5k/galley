@@ -1088,6 +1088,16 @@ impl Page {
         Response::none().layout()
     }
 
+    /// The drawing that `work` makes next in the size it is shown at, once no files are left to decode.
+    /// `None` also for an image of pixels, which never takes long.
+    #[must_use]
+    pub fn next_drawing(&self) -> Option<ImageId> {
+        let mut made = self.shown.made.iter();
+        let (&id, _) = made.find(|(_, making)| making.is_under_way())?;
+        let state = self.shown.gallery.state(id);
+        matches!(state, Some(ImageState::Ready(picture)) if picture.is_drawing()).then_some(id)
+    }
+
     /// Whether `work` has code to colour.
     #[must_use]
     pub fn has_code(&self) -> bool {

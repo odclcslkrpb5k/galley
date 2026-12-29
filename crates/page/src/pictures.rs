@@ -104,6 +104,11 @@ impl Picture {
         contained(|| self.made(size)).flatten().map(Arc::new)
     }
 
+    /// Whether it is made from its file in each size, which may take any time.
+    pub(crate) const fn is_drawing(&self) -> bool {
+        self.drawing.is_some()
+    }
+
     /// The picture made in a size.
     fn made(&self, size: Size) -> Option<Image> {
         if size.w() < 1 || size.h() < 1 || i64::from(size.w()) * i64::from(size.h()) > MAX_DRAWN {

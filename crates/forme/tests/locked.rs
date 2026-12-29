@@ -210,7 +210,7 @@ fn code_is_colored_in_the_lock() {
 fn images_are_asked_for_and_shown() {
     let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"70\">\
                <path d=\"M0 0h90v70H0z\" fill=\"red\"/><text x=\"9\" y=\"50\">a</text></svg>";
-    let text = "![a](my%20dot.svg)\n\n![b](https://example.org/b.png)\n";
+    let text = "<img src=\"my%20dot.svg\" width=\"180\">\n\n![b](https://example.org/b.png)\n";
     let mut host = Host::open(text, b"");
     let (ask, name) = host.until(|told| match told {
         Told::WantFile { ask, name } => Some((*ask, name.clone())),
@@ -220,6 +220,11 @@ fn images_are_asked_for_and_shown() {
     host.answer(ask, Some(svg.as_bytes().to_vec()));
     // Most of 90 by 70 pixels.
     host.until_picture("the drawing", |picture| colorful(picture) > 5000);
+    // Twice its own size, for which it is drawn anew.
+    // It was named each time before it could take too long: as a file, and in its size on the page.
+    for expected in ["1 top 0 i0", "1 top 0", "1 top 0 i0", "1 top 0"] {
+        assert_eq!(host.until(state), expected);
+    }
 }
 
 #[test]

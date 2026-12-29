@@ -159,6 +159,8 @@ pub struct Highlighting {
     /// Reads without a thread, in `work`; and what does so, once there was something to read.
     is_here: bool,
     here: Option<Reader>,
+    /// `work` ends with each block (`next_block`).
+    is_careful: bool,
     /// Off while `--check-heights` compares layouts without `--wait-highlights`.
     enabled: bool,
     /// `SLOW_BASE`, or more for tests that run the thread on a loaded machine in a debug build
@@ -254,6 +256,7 @@ impl Highlighting {
             thread: None,
             is_here: false,
             here: None,
+            is_careful: false,
             enabled,
             slow_base: SLOW_BASE,
         }
@@ -426,18 +429,71 @@ impl Highlighting {
         if !self.is_here {
             return affected;
         }
+        let Some(mut reader) = self.reader(go_on, &mut affected) else {
+            return affected;
+        };
+        while let Some((from, reply)) = reader.step(&|| Duration::ZERO, 1) {
+            let step = if from == 0 {
+                Step::First
+            } else {
+                Step::Bytes(reply.until.saturating_sub(from))
+            };
+            let block = reply.block;
+            self.note(reply, &mut affected);
+            let is_next_block = self.is_careful && next_job(&reader.jobs) != Some(block);
+            if !go_on(step) || is_next_block {
+                break;
+            }
+        }
+        self.here = Some(reader);
+        // Many lines of one paint.
+        affected.sort_unstable();
+        affected.dedup();
+        affected
+    }
+
+    /// Without a thread, for a program that was ended while it read some block: the one that `work`
+    /// reads next, and no other until this is asked again. So it can be named somewhere first, and
+    /// left out (`leave_out`) if it ends the program again.
+    pub fn next_block(&mut self) -> Option<CodeBlockId> {
+        if !self.is_here {
+            return None;
+        }
+        self.is_careful = true;
+        // What has no grammar is found out here, and has no colours to show.
+        let reader = self.reader(&mut |_| true, &mut Vec::new())?;
+        let next = next_job(&reader.jobs);
+        self.here = Some(reader);
+        next
+    }
+
+    /// Leaves a block plain, by its number, before anything of it was asked for.
+    pub fn leave_out(&mut self, index: usize) {
+        let mut blocks = self.blocks.iter_mut();
+        if let Some((_, block)) = blocks.find(|(id, _)| id.index() == index) {
+            block.state = State::Plain(Plain::TooSlow);
+        }
+    }
+
+    /// Takes out what reads without a thread, once there was something to read, and gives it what
+    /// was asked for since.
+    fn reader(
+        &mut self,
+        go_on: &mut dyn FnMut(Step) -> bool,
+        affected: &mut Vec<usize>,
+    ) -> Option<Reader> {
         let mut reader = match (self.here.take(), self.wanted.is_empty()) {
             (Some(reader), _) => reader,
-            (None, true) => return affected,
+            (None, true) => return None,
             (None, false) => {
                 let sources = self.sources.take().unwrap_or_default();
                 let Some(reader) = Reader::new(sources, self.slow_base) else {
                     self.gone();
-                    return affected;
+                    return None;
                 };
                 if !go_on(Step::Grammars) {
                     self.here = Some(reader);
-                    return affected;
+                    return None;
                 }
                 reader
             }
@@ -447,25 +503,10 @@ impl Highlighting {
                 block.sent = block.sent.max(request.until);
             }
             if let Some(reply) = reader.take(request) {
-                self.note(reply, &mut affected);
+                self.note(reply, affected);
             }
         }
-        while let Some((from, reply)) = reader.step(&|| Duration::ZERO, 1) {
-            let step = if from == 0 {
-                Step::First
-            } else {
-                Step::Bytes(reply.until.saturating_sub(from))
-            };
-            self.note(reply, &mut affected);
-            if !go_on(step) {
-                break;
-            }
-        }
-        self.here = Some(reader);
-        // Many lines of one paint.
-        affected.sort_unstable();
-        affected.dedup();
-        affected
+        Some(reader)
     }
 
     /// Whether `work` has something to do.

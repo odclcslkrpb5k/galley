@@ -306,7 +306,7 @@ fn an_image_that_takes_too_long_costs_that_image_only() {
     );
     let good = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"70\">\
                 <path d=\"M0 0h90v70H0z\" fill=\"red\"/></svg>";
-    let mut host = Host::open("![a](slow.svg) ![b](good.svg)\n", b"");
+    let mut host = Host::open("![a](slow.svg)\n\n![b](good.svg)\n", b"");
     host.may_end = 1;
     let begun = Instant::now();
     while colorful(&host.picture()) < 5000 || host.may_end > 0 {
@@ -321,4 +321,48 @@ fn an_image_that_takes_too_long_costs_that_image_only() {
             }
         }
     }
+    // A click in its place asks for it again: by now the file may be another.
+    let at = Point::new(56, 60);
+    host.ui.event(Event::PointerMoved(at));
+    host.ui
+        .event(Event::Pressed(at, MouseButton::Left, PLAIN, 0));
+    host.ui.event(Event::Released(at, MouseButton::Left));
+    let ask = host.until(|told| match told {
+        Told::WantFile { ask, name } if name == "slow.svg" => Some(*ask),
+        _ => None,
+    });
+    host.answer(ask, Some(good.as_bytes().to_vec()));
+    host.until_picture("both drawings", |picture| colorful(picture) > 10_000);
+}
+
+/// The next state that is told, as text.
+fn state(told: &Told) -> Option<String> {
+    match told {
+        Told::State { state, .. } => Some(String::from_utf8_lossy(state).into_owned()),
+        _ => None,
+    }
+}
+
+#[test]
+fn code_that_is_colored_is_named_in_the_state_meanwhile() {
+    let text = "```rust\nfn a() {}\n```\n\n```python\ndef a(): pass\n```\n";
+    let mut host = Host::open(text, b"");
+    assert_eq!(host.until(state), "1 top 0 c", "before it begins");
+    assert_eq!(host.until(state), "1 top 0", "once it is done");
+    let both = colorful(&host.picture());
+    // One that is given the first of these was ended by it, and names each block.
+    let mut careful = Host::open(text, b"1 top 0 c");
+    let mut states = Vec::new();
+    while states.last().is_none_or(|last| last != "1 top 0") {
+        states.push(careful.until(state));
+    }
+    states.sort();
+    assert_eq!(states, ["1 top 0", "1 top 0 c0", "1 top 0 c1"]);
+    careful.until_picture("all colours", |picture| colorful(picture) == both);
+    // One that was ended by a block leaves that plain, and says so again.
+    let mut without = Host::open(text, b"1 top 0 c0");
+    assert_eq!(without.until(state), "1 top 0 c0 c1");
+    assert_eq!(without.until(state), "1 top 0 c0");
+    let one = colorful(&without.picture());
+    assert!(0 < one && one < both, "{one} of {both}");
 }

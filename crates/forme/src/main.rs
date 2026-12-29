@@ -33,6 +33,9 @@ const FIRST: u32 = 1;
 /// Before the number of an image in a state: it was about to be decoded, or did end a process like this.
 /// The page's own words are all numbers but the first few, and it passes over this one.
 const DOUBTED: char = 'i';
+/// The same for a code block. Without a number: some block was being coloured. To name each in every
+/// state would be much to tell a host, so that is done only by a process that was given such a state.
+const DOUBTED_CODE: char = 'c';
 
 /// The kinds of work, each with a cost of its own (`Slice`), and what is counted of it.
 const LAY_OUT: u8 = 1;
@@ -58,10 +61,24 @@ struct Galley {
     trying: Option<ImageId>,
     /// Those that were left out, by their numbers.
     left_out: BTreeSet<usize>,
+    /// The code that is being coloured, as the last state had it.
+    coloring: Coloring,
+    /// Name each block before it is coloured.
+    is_careful: bool,
+    /// The code blocks that are left plain, by their numbers.
+    plain: BTreeSet<usize>,
     /// What the menu offered last can copy.
     choices: Vec<String>,
     /// The page is as it was when it was last asked what it needs for what is in sight.
     is_looked_at: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Coloring {
+    #[default]
+    Nothing,
+    Something,
+    Block(usize),
 }
 
 type Said<'a> = Desk<'a, News>;
@@ -89,7 +106,7 @@ impl Galley {
         source: &ImageSource,
     ) -> Result<(), UiError> {
         if self.left_out.contains(&image.index()) {
-            return self.give(desk, image, None);
+            return self.sheet(desk, |sheet| sheet.leave_out(image));
         }
         let ask = match source {
             ImageSource::Path(path) => desk.want_file(&links::written(path)),
@@ -151,12 +168,41 @@ impl Galley {
             // Writing to a string cannot fail.
             write!(doubted, " {DOUBTED}{image}").unwrap_or_default();
         }
+        let block = match self.coloring {
+            Coloring::Block(block) => Some(block),
+            Coloring::Something | Coloring::Nothing => None,
+        };
+        for block in self.plain.iter().copied().chain(block) {
+            write!(doubted, " {DOUBTED_CODE}{block}").unwrap_or_default();
+        }
+        if self.coloring == Coloring::Something {
+            write!(doubted, " {DOUBTED_CODE}").unwrap_or_default();
+        }
         if !desk.state(format!("{state}{doubted}").as_bytes(), jumped) {
             // Thousands of open details. Where the reader is matters more.
             let place: Vec<&str> = state.split(' ').take(3).collect();
             desk.state(format!("{}{doubted}", place.join(" ")).as_bytes(), jumped);
         }
         Ok(())
+    }
+
+    /// Announces the code that is coloured next. Returns whether it did, which ends the answer too.
+    fn next_code(&mut self, desk: &mut Said<'_>) -> Result<bool, UiError> {
+        let mut next = Coloring::Nothing;
+        if self.is_careful {
+            self.sheet(desk, |sheet| {
+                next = sheet.next_code().map_or(Coloring::Nothing, Coloring::Block);
+                Response::none()
+            })?;
+        } else if desk.ui.view(self.sheet)?.has_code() {
+            next = Coloring::Something;
+        }
+        if next == self.coloring {
+            return Ok(false);
+        }
+        self.coloring = next;
+        self.tell_state(desk, false)?;
+        Ok(next != Coloring::Nothing)
     }
 
     /// Announces the next image, or has the page decode the one that was. Returns whether it only
@@ -177,11 +223,11 @@ impl Galley {
     }
 }
 
-/// The images that a state has doubts about.
-fn doubted(state: &[u8]) -> BTreeSet<usize> {
+/// What a state has doubts about: the numbers of the images, or of the code blocks.
+fn doubted(state: &[u8], mark: char) -> BTreeSet<usize> {
     let words = str::from_utf8(state).unwrap_or_default().split(' ');
     words
-        .filter_map(|word| word.strip_prefix(DOUBTED)?.parse().ok())
+        .filter_map(|word| word.strip_prefix(mark)?.parse().ok())
         .collect()
 }
 
@@ -233,6 +279,9 @@ impl Page for Galley {
             arrived: VecDeque::new(),
             trying: None,
             left_out: BTreeSet::new(),
+            coloring: Coloring::Nothing,
+            is_careful: false,
+            plain: BTreeSet::new(),
             choices: Vec::new(),
             is_looked_at: false,
         })
@@ -251,17 +300,26 @@ impl Page for Galley {
             .is_some_and(|(name, _)| *name == file.name);
         self.file = Some((file.name.clone(), file.contents));
         // Of another text the numbers mean other images.
-        self.left_out = if is_again {
-            BTreeSet::new()
-        } else {
-            doubted(&file.state)
-        };
+        let state = if is_again { &[] } else { file.state.as_slice() };
+        self.left_out = doubted(state, DOUBTED);
+        self.plain = doubted(state, DOUBTED_CODE);
+        self.coloring = Coloring::Nothing;
+        let mut words = str::from_utf8(state).unwrap_or_default().split(' ');
+        self.is_careful = words.any(|word| word.starts_with(DOUBTED_CODE));
         if is_again {
             // It was saved: from the text that is in sight on.
             return self.sheet(desk, |sheet| sheet.replace(document));
         }
         desk.title(&file.name);
-        self.sheet(desk, |sheet| sheet.show(document, file.name.into()))?;
+        let plain = &self.plain;
+        self.sheet(desk, |sheet| {
+            let shown = sheet.show(document, file.name.into());
+            if plain.is_empty() {
+                return shown;
+            }
+            sheet.leave_code(plain);
+            sheet.show_notice("Some code has no colours, as that took too long.".to_owned())
+        })?;
         if !file.state.is_empty() {
             return self.go(desk, &file.state);
         }
@@ -279,6 +337,13 @@ impl Page for Galley {
                 self.tell_state(desk, jumped)?;
             }
             News::WantImage(image, source) => self.want(desk, image, &source)?,
+            News::TryAgain(images) => {
+                for image in images {
+                    self.left_out.remove(&image.index());
+                }
+                self.look_again(desk);
+                self.tell_state(desk, false)?;
+            }
             News::Follow(address) => desk.follow(&address, Where::Here),
             News::Under(address) => desk.link_under_mouse(address.as_deref()),
             News::Menu(at, choices) => self.open_menu(desk, at, choices),
@@ -348,7 +413,7 @@ impl Page for Galley {
         if !std::mem::replace(&mut self.is_looked_at, true) {
             self.sheet(desk, Sheet::after_frame)?;
         }
-        if self.next_image(desk)? {
+        if self.next_code(desk)? || self.next_image(desk)? {
             return Ok(true);
         }
         let mut is_decoded = false;
@@ -360,6 +425,10 @@ impl Page for Galley {
             })
         })?;
         if is_decoded && self.trying.take().is_some() {
+            self.tell_state(desk, false)?;
+        }
+        if self.coloring != Coloring::Nothing && !desk.ui.view(self.sheet)?.has_code() {
+            self.coloring = Coloring::Nothing;
             self.tell_state(desk, false)?;
         }
         Ok(!self.arrived.is_empty() || desk.ui.view(self.sheet)?.has_work())
@@ -376,10 +445,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_state_names_the_images_that_are_doubted() {
-        assert_eq!(doubted(b"1 54 29 0 2 i7 i12"), BTreeSet::from([7, 12]));
-        assert_eq!(doubted(b"1 top 0"), BTreeSet::new());
-        assert_eq!(doubted(b"i i-1 ix \xff i3"), BTreeSet::new());
+    fn a_state_names_what_is_doubted() {
+        let state = b"1 54 29 0 2 i7 i12 c3 c";
+        assert_eq!(doubted(state, DOUBTED), BTreeSet::from([7, 12]));
+        assert_eq!(doubted(state, DOUBTED_CODE), BTreeSet::from([3]));
+        assert_eq!(doubted(b"1 top 0", DOUBTED), BTreeSet::new());
+        assert_eq!(doubted(b"i i-1 ix \xff i3", DOUBTED), BTreeSet::new());
     }
 
     #[test]

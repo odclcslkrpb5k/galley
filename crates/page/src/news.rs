@@ -44,6 +44,8 @@ pub enum News {
     Laid,
     /// A page that is `alone` needs an image's file: for `Page::take_image`.
     WantImage(ImageId, ImageSource),
+    /// The user wants images after all that were left out (`Page::leave_out`). They are asked for next.
+    TryAgain(Vec<ImageId>),
     /// A page that is `alone`: a link out of the document was followed. Its address is as in the file.
     Follow(String),
     /// A page that is `alone`: the address of the link under the pointer, if there is one.

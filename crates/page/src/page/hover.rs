@@ -43,7 +43,7 @@ impl Page {
             code: self.code_at(at),
             link: match self.hit(at) {
                 Some(Hit::Link(target)) => Some(target),
-                Some(Hit::Copy(_) | Hit::Summary(_)) | None => None,
+                Some(Hit::Copy(_) | Hit::Summary(_) | Hit::Image(_)) | None => None,
             },
             image: self.image_at(at),
         });
@@ -88,7 +88,7 @@ impl Page {
         })
     }
 
-    fn image_at(&self, at: Point) -> Option<ImageId> {
+    pub(super) fn image_at(&self, at: Point) -> Option<ImageId> {
         let (leaf, at) = self.leaf_under(at)?;
         let mut images = self.shown.near.get(&leaf)?.images.iter();
         images

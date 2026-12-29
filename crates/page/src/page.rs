@@ -248,6 +248,8 @@ enum Hit {
     Copy(CodeBlockId),
     Link(Target),
     Summary(DetailsId),
+    /// An image that was left out, whose link is of no use before it is seen.
+    Image(ImageId),
 }
 
 /// A place in the document that a change of size leaves where it is: a leaf, and how much of it is
@@ -1079,6 +1081,31 @@ impl Page {
         self.shown.files.push_back((image, file));
     }
 
+    /// Leaves an image out that was asked for, and says so in its place. A click asks for it again.
+    pub fn leave_out(&mut self, image: ImageId) -> Response<News> {
+        let images = self.shown.gallery.leave_out(image);
+        self.lay_again(&images);
+        Response::none().layout()
+    }
+
+    /// Whether `work` has code to colour.
+    #[must_use]
+    pub fn has_code(&self) -> bool {
+        self.shown.highlighting.has_work()
+    }
+
+    /// The number of the code block that `work` colours next, and no other until this is asked again.
+    pub fn next_code(&mut self) -> Option<usize> {
+        self.shown.highlighting.next_block().map(CodeBlockId::index)
+    }
+
+    /// Leaves code blocks plain, by their numbers, in a document that was just shown.
+    pub fn leave_code(&mut self, blocks: &BTreeSet<usize>) {
+        for &block in blocks {
+            self.shown.highlighting.leave_out(block);
+        }
+    }
+
     /// Makes one of the pictures that are still to be made in the size they are drawn at. Returns how
     /// many pixels it has.
     fn make_picture(&mut self) -> Option<usize> {
@@ -1265,6 +1292,10 @@ impl Page {
         if let Some(block) = self.button_at(at) {
             return Some(Hit::Copy(block));
         }
+        let image = self.image_at(at);
+        if let Some(image) = image.filter(|&image| self.shown.gallery.is_left_out(image)) {
+            return Some(Hit::Image(image));
+        }
         let (leaf, local) = self.leaf_under(at)?;
         let paint = self.shown.document.paints.get(leaf)?;
         let link = self
@@ -1283,6 +1314,11 @@ impl Page {
             Some(Hit::Copy(block)) => self.copy_code(block),
             Some(Hit::Summary(details)) => self.toggle(details),
             Some(Hit::Link(target)) => self.follow(target),
+            Some(Hit::Image(image)) => {
+                let images = self.shown.gallery.try_again(image);
+                self.lay_again(&images);
+                Response::none().message(News::TryAgain(images)).layout()
+            }
         }
     }
 

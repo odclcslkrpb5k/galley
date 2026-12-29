@@ -225,6 +225,37 @@ impl<P: Picture> Gallery<P> {
         self.settle(&fetch, &result)
     }
 
+    /// Leaves an image out that `ask` named, until `try_again`. Returns the images whose state changed.
+    pub fn leave_out(&mut self, image: ImageId) -> Vec<ImageId> {
+        match self.source(image) {
+            Ok(fetch) => self.settle(&fetch, &Err(ImageError::LeftOut)),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_left_out(&self, image: ImageId) -> bool {
+        let state = self.state(image);
+        matches!(state, Some(ImageState::Failed(ImageError::LeftOut)))
+    }
+
+    /// Has an image that was left out wanted again, with the others of its source. Returns them all.
+    pub fn try_again(&mut self, image: ImageId) -> Vec<ImageId> {
+        let Ok(fetch) = self.source(image) else {
+            return Vec::new();
+        };
+        let all = self.ids.clone().into_iter();
+        let again: Vec<ImageId> = all
+            .filter(|&other| {
+                self.is_left_out(other) && self.source(other).is_ok_and(|its| its == fetch)
+            })
+            .collect();
+        for &image in &again {
+            self.set(image, ImageState::Waiting);
+        }
+        again
+    }
+
     /// Notes the wanted images as loading, and returns each source once.
     fn begin(&mut self, since: Option<Instant>) -> Vec<(ImageId, Fetch)> {
         let mut sources = Vec::new();
@@ -407,6 +438,9 @@ pub enum ImageError {
     TooManyPixels(i64, i64),
     #[error("the image loader stopped")]
     LoaderGone,
+    /// It ended the program when it was decoded before (`Gallery::leave_out`).
+    #[error("left out, as it took too long; click to try again")]
+    LeftOut,
 }
 
 impl From<ureq::Error> for ImageError {

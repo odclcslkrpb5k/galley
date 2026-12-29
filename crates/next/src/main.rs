@@ -145,6 +145,7 @@ impl From<News> for Message {
             News::Noticed(notice) => Self::Noticed(notice),
             // Those of a page that is alone, which this one is not.
             News::Laid
+            | News::TryAgain(_)
             | News::WantImage(..)
             | News::Follow(_)
             | News::Under(_)

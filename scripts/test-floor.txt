@@ -11,4 +11,4 @@ galley-page 14
 galley-page::layout 7
 galley-next::bin/galley-next 14
 galley-forme::bin/galley-forme 2
-galley-forme::locked 6
+galley-forme::locked 7
